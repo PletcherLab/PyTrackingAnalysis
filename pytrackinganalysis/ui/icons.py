@@ -8,11 +8,19 @@ color.  Use ``icon("load")`` for a category icon, or
 
 from __future__ import annotations
 
-import qtawesome as qta
-from PyQt6.QtCore import QPointF, QRectF, Qt
-from PyQt6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
+import sys
 
+import qtawesome as qta
+from PyQt6.QtCore import QRectF, Qt
+from PyQt6.QtGui import QColor, QIcon, QPainter, QPixmap
+
+from .. import APP_COLOR, APP_GLYPH
 from .theme import Category, category_color, resolved_mode
+
+#: What Windows files the app's windows under in its taskbar
+#: (:func:`set_windows_app_id`). An identifier, not the shown name: taskbar
+#: pins are keyed on it, so it stays as it is if the shown name ever changes.
+WINDOWS_APP_ID = "PletcherLab.pyTrack"
 
 # Logical name → (qtawesome glyph, default Category for tinting).
 _GLYPHS: dict[str, tuple[str, Category | None]] = {
@@ -68,6 +76,7 @@ _GLYPHS: dict[str, tuple[str, Category | None]] = {
     # Misc
     "warning":    ("fa5s.exclamation-triangle",Category.QC),
     "info":       ("fa5s.info-circle",         Category.NEUTRAL),
+    "help":       ("fa5s.question-circle",     Category.NEUTRAL),
     "play":       ("fa5s.play",                Category.LOAD),
     "stop":       ("fa5s.stop",                Category.QC),
     "browse":     ("fa5s.ellipsis-h",          Category.NEUTRAL),
@@ -102,45 +111,50 @@ def icon(name: str, category: Category | None = None) -> QIcon:
 
 
 def render_app_badge(size: int) -> QPixmap:
-    """Render the application badge — a fly inside a tracking reticle — at *size* px."""
+    """The app's badge at *size* px: its glyph in white on a rounded square of its colour.
+
+    The same badge the Lab Hub shows on this app's card.
+    """
     pm = QPixmap(size, size)
     pm.fill(Qt.GlobalColor.transparent)
     p = QPainter(pm)
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
     s = float(size)
-    c = s / 2
-
-    # Rounded-square badge background (dark slate, reads on any taskbar).
     p.setPen(Qt.PenStyle.NoPen)
-    p.setBrush(QColor("#1e293b"))
+    p.setBrush(QColor(APP_COLOR))
     corner = s * 0.22
     p.drawRoundedRect(QRectF(0, 0, s, s), corner, corner)
-
-    # Tracking reticle: ring + N/S/E/W tick marks in the accent color.
-    accent = QColor("#38bdf8")
-    p.setPen(QPen(accent, max(1.0, s * 0.05)))
-    p.setBrush(Qt.BrushStyle.NoBrush)
-    margin = s * 0.17
-    p.drawEllipse(QRectF(margin, margin, s - 2 * margin, s - 2 * margin))
-    r_ring = c - margin
-    for dx, dy in ((0, -1), (0, 1), (-1, 0), (1, 0)):
-        p.drawLine(
-            QPointF(c + dx * (r_ring - s * 0.06), c + dy * (r_ring - s * 0.06)),
-            QPointF(c + dx * (r_ring + s * 0.06), c + dy * (r_ring + s * 0.06)),
-        )
-
-    # The fly, centered inside the reticle.
-    glyph = s * 0.44
-    bug_pm = qta.icon("fa5s.bug", color="#e2e8f0").pixmap(int(glyph), int(glyph))
-    target = QRectF(c - glyph / 2, c - glyph / 2, glyph, glyph)
-    p.drawPixmap(target, bug_pm, QRectF(bug_pm.rect()))
+    glyph = s * 0.58
+    side = max(1, round(glyph))
+    glyph_pm = qta.icon(APP_GLYPH, color="#ffffff").pixmap(side, side)
+    p.drawPixmap(QRectF((s - glyph) / 2, (s - glyph) / 2, glyph, glyph), glyph_pm, QRectF(glyph_pm.rect()))
     p.end()
     return pm
 
 
 def app_icon() -> QIcon:
-    """Window/taskbar QIcon for all PyTrackingAnalysis apps, in multiple sizes."""
+    """Window/taskbar QIcon for every app of the package: the badge in multiple sizes."""
     ico = QIcon()
     for size in (16, 24, 32, 48, 64, 128, 256):
         ico.addPixmap(render_app_badge(size))
     return ico
+
+
+def set_windows_app_id() -> None:
+    """Windows only: file this process's windows under the app, not under Python.
+
+    Without an explicit AppUserModelID, Windows groups the window with
+    python.exe and shows Python's icon in the taskbar, whatever
+    ``setWindowIcon`` was given. Call it once, before any window is created.
+    It does nothing on other systems and never raises: a wrong taskbar icon
+    must not stop the app from opening.
+    """
+    if sys.platform != "win32":
+        return
+    try:
+        import ctypes
+
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(WINDOWS_APP_ID)
+    except Exception:  # noqa: BLE001
+        pass

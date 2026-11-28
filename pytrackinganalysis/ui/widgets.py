@@ -560,7 +560,18 @@ class PlotDock(QTabWidget):
             btn.setToolTip(tip)
             btn.clicked.connect(slot)
             lay.addWidget(btn)
+        self._corner_layout = lay
         return bar
+
+    def add_corner_widget(self, widget: QWidget) -> None:
+        """Append *widget* to the corner row, after the clear buttons.
+
+        The Hub puts its help button and its theme toggle here. The dock
+        knows nothing about either — it only gives them a place, added the
+        way the clear buttons are, so the widget's own size policy says
+        whether it fills the row's height.
+        """
+        self._corner_layout.addWidget(widget)
 
     def _on_issue_logged(self, _text: str) -> None:
         idx = self.indexOf(self._error_log)

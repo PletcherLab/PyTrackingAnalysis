@@ -1,6 +1,6 @@
 # Outputs
 
-PyTrackingAnalysis writes outputs at two levels: per-experiment outputs inside each replicate, and Project outputs at the Project root.
+pyTrack writes outputs at two levels: per-experiment outputs inside each replicate, and Project outputs at the Project root.
 
 ## Experiment outputs
 

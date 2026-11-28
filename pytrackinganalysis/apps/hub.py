@@ -20,6 +20,7 @@ import sys
 from pathlib import Path
 from typing import Callable
 
+from .. import APP_NAME
 from ..gui_env import sanitize_input_method_environment
 from ..handover import take_person, titled
 
@@ -79,20 +80,20 @@ from ._hub_tiles import (
     TilePanel,
     chrome_colors,
 )
-from ..help import HelpButton, make_topbar_help_button
+from ..help import HelpButton, open_getting_started
 from ..ui import (
     ActionButton,
     Card,
     Category,
     OutputLog,
     PlotDock,
-    TopBar,
     ZoomableImageView,
     ZoomableTextView,
     app_icon,
     apply_theme,
     icon,
     resolved_mode,
+    set_windows_app_id,
 )
 from ..ui import settings as ui_settings
 from .common import TaskWorker, capture_figures, shutdown_worker
@@ -196,7 +197,7 @@ class HubWindow(QMainWindow):
         #: Who the window was opened for, when a launcher said
         #: (pytrackinganalysis.handover). Kept for as long as it is open.
         self.person: str | None = person
-        self.setWindowTitle(titled("PyTrackingAnalysis — Analysis Hub", person))
+        self.setWindowTitle(titled(f"{APP_NAME} — Analysis Hub", person))
         self.resize(1350, 860)
 
         self._exp: ExperimentMod.Experiment | None = None
@@ -235,23 +236,10 @@ class HubWindow(QMainWindow):
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
 
-        # ── Top bar ─────────────────────────────────────────────────────
-        self._top_bar = TopBar("PyTrackingAnalysis — Analysis Hub")
-        ## No "Interactive plots" toggle (user feedback 2026-08-29): it was
-        ## never checked, so figures always render as static PNGs — the
-        ## PlotDock still supports live canvases (add_figure interactive=)
-        ## for any caller that wants one.
-        self._top_bar.add_right(make_topbar_help_button(self, topic_id="getting_started"))
-        self._btn_theme = QToolButton()
-        self._btn_theme.setIcon(
-            icon("theme_dark" if resolved_mode() == "light" else "theme_light")
-        )
-        self._btn_theme.setIconSize(QSize(18, 18))
-        self._btn_theme.setAutoRaise(True)
-        self._btn_theme.setToolTip("Toggle light / dark theme")
-        self._btn_theme.clicked.connect(self._toggle_theme)
-        self._top_bar.add_right(self._btn_theme)
-        outer.addWidget(self._top_bar)
+        ## No bar above the tiles (user feedback 2026-11-28, as pyflic's Hub
+        ## has it): the window's own title bar already carries the name and
+        ## the badge, so the ribbon is the top of the window. Help and the
+        ## theme toggle are in the dock's corner row — see below.
 
         # ── Body: tile strip + full-width output — ADR-0007 ───────────────
         main_col = QWidget()
@@ -351,6 +339,19 @@ class HubWindow(QMainWindow):
         self._log = OutputLog()
         self._err_log = OutputLog()
         self._plot_dock = PlotDock(self._log, self._err_log)
+        ## The window-level controls close the dock's corner row, after
+        ## Clear Errors: help (a question mark, opening the help browser)
+        ## and the theme toggle.
+        ## No "Interactive plots" toggle (user feedback 2026-08-29): it was
+        ## never checked, so figures always render as static PNGs — the
+        ## PlotDock still supports live canvases (add_figure interactive=)
+        ## for any caller that wants one.
+        self._btn_help = self._corner_button("Help", self._open_help)
+        self._btn_theme = self._corner_button(
+            "Toggle light / dark theme", self._toggle_theme)
+        self._retint_corner_buttons()
+        self._plot_dock.add_corner_widget(self._btn_help)
+        self._plot_dock.add_corner_widget(self._btn_theme)
         main_lay.addWidget(self._plot_dock, 1)
 
         outer.addWidget(main_col, 1)
@@ -412,7 +413,7 @@ class HubWindow(QMainWindow):
         outer.addWidget(self._progress)
 
         self._log.append_line(
-            "Welcome to PyTrackingAnalysis. Click the Project tile to open or "
+            f"Welcome to {APP_NAME}. Click the Project tile to open or "
             "create a Project, then double-click a replicate in its table to "
             "load that experiment."
         )
@@ -3595,7 +3596,7 @@ class HubWindow(QMainWindow):
         self._log_issue(msg)
         headline = msg.splitlines()[0] if msg else "The task failed."
         QMessageBox.warning(
-            self, "PyTrackingAnalysis",
+            self, APP_NAME,
             f"{headline}\n\nSee the Errors tab for the full traceback.",
         )
 
@@ -3859,6 +3860,32 @@ class HubWindow(QMainWindow):
     # Theme toggle
     # ==================================================================
 
+    def _corner_button(self, tooltip: str,
+                       slot: Callable[[], None]) -> QToolButton:
+        """An icon-only, flat button for the dock's corner row.
+        :meth:`_retint_corner_buttons` gives it its icon."""
+        button = QToolButton()
+        button.setAutoRaise(True)
+        ## As tall as the clear buttons beside it, which set the row's
+        ## height: an icon with no label is a little shorter by itself, and
+        ## more than a little under a large system font.
+        button.setSizePolicy(QSizePolicy.Policy.Fixed,
+                             QSizePolicy.Policy.Preferred)
+        button.setToolTip(tooltip)
+        button.clicked.connect(slot)
+        return button
+
+    def _retint_corner_buttons(self) -> None:
+        """An icon is tinted for the theme it was made under, so both are
+        made again whenever the theme changes."""
+        self._btn_help.setIcon(icon("help"))
+        self._btn_theme.setIcon(
+            icon("theme_dark" if resolved_mode() == "light" else "theme_light")
+        )
+
+    def _open_help(self) -> None:
+        open_getting_started(self, topic_id="getting_started")
+
     def _toggle_theme(self) -> None:
         app = QApplication.instance()
         if app is None:
@@ -3867,9 +3894,7 @@ class HubWindow(QMainWindow):
         apply_theme(app, mode=new_mode)
         self._restyle_chrome()
         ui_settings.set_value("theme", new_mode)
-        self._btn_theme.setIcon(
-            icon("theme_dark" if resolved_mode() == "light" else "theme_light")
-        )
+        self._retint_corner_buttons()
 
     # ==================================================================
     # Helpers
@@ -3882,7 +3907,7 @@ class HubWindow(QMainWindow):
 
     def _warn(self, msg: str) -> None:
         self._err_log.append_line(f"[warning] {msg}")
-        QMessageBox.warning(self, "PyTrackingAnalysis", msg)
+        QMessageBox.warning(self, APP_NAME, msg)
 
     # ==================================================================
     # Shutdown
@@ -3902,7 +3927,7 @@ class HubWindow(QMainWindow):
         worker = self._worker
         if worker is not None and worker.isRunning():
             answer = QMessageBox.question(
-                self, "PyTrackingAnalysis",
+                self, APP_NAME,
                 f"'{worker.task_name}' is still running.\n\n"
                 "Wait for it to finish and then close?",
                 QMessageBox.StandardButton.Ok | QMessageBox.StandardButton.Cancel,
@@ -3918,7 +3943,7 @@ class HubWindow(QMainWindow):
                 QApplication.restoreOverrideCursor()
             if not finished:
                 QMessageBox.warning(
-                    self, "PyTrackingAnalysis",
+                    self, APP_NAME,
                     f"'{worker.task_name}' is still running. Closing now would "
                     "abort the application — try again once it finishes.",
                 )
@@ -4535,7 +4560,7 @@ class ExperimentConfigsDialog(QDialog):
         self._hub = hub
         self._project = project
         self._rows: list[tuple[str, bool]] = []   # (directory name, has config)
-        self.setWindowTitle("PyTrackingAnalysis — Experiment configs")
+        self.setWindowTitle(f"{APP_NAME} — Experiment configs")
         self.setMinimumWidth(560)
 
         outer = QVBoxLayout(self)
@@ -4690,6 +4715,7 @@ class ExperimentConfigsDialog(QDialog):
 # ---------------------------------------------------------------------------
 
 def main() -> int:
+    set_windows_app_id()
     app = QApplication.instance() or QApplication(sys.argv)
     # Wayland uses the desktop-file name as the app id for taskbar icons;
     # setWindowIcon covers X11/Windows/macOS and window title bars.

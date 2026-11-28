@@ -1,6 +1,6 @@
 # Getting started
 
-PyTrackingAnalysis analyzes insect-tracking data exported from DTrack. The Hub is now Project-first: a **Project** is a parent directory with a `project.yaml`, and each replicate is an **Experiment Directory** underneath it.
+pyTrack analyzes insect-tracking data exported from DTrack. The Hub is now Project-first: a **Project** is a parent directory with a `project.yaml`, and each replicate is an **Experiment Directory** underneath it.
 
 ## What you need
 
@@ -38,4 +38,4 @@ Later, when several sibling Projects sit in one folder, the Hub's **Batch** tile
 
 On Linux, run `pytrack-install-desktop` once per environment to install launcher entries and an icon for all four apps. Without them each app logs `App info not found for 'pytrack-…'` at startup and shows a generic taskbar icon. Re-run it after moving the project or recreating the virtualenv.
 
-Use the **?** buttons next to controls for topic-specific help. The top-bar **Help** button opens the full help browser.
+Use the **?** buttons next to controls for topic-specific help. The full help browser opens from the Hub's question-mark button at the right end of the Output / Errors row, after **Clear Errors**, and from the top-bar **Help** button in the other apps.

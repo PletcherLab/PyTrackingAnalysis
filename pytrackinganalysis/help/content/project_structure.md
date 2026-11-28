@@ -1,6 +1,6 @@
 # Project directory layout
 
-PyTrackingAnalysis uses two directory levels:
+pyTrack uses two directory levels:
 
 - An **Experiment Directory** holds one DTrack recording: `tracking_config.yaml`, `data/`, and that recording's results.
 - A **Project** holds `project.yaml` and one subdirectory per replicate Experiment Directory.

@@ -16,6 +16,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from .. import APP_NAME
 from .render import topic_html
 from .topics import TOPICS, get_topic
 
@@ -59,7 +60,7 @@ class HelpBrowser(QDialog):
         initial_topic: str = "getting_started",
     ) -> None:
         super().__init__(parent)
-        self.setWindowTitle("PyTrackingAnalysis — Help")
+        self.setWindowTitle(f"{APP_NAME} — Help")
         self.setMinimumSize(720, 480)
         self.resize(860, 600)
 

@@ -25,7 +25,7 @@ def main() -> int:
 
     app_name = sys.argv[1]
     if app_name == "version":
-        from . import __version__
+        from . import APP_NAME, __version__
 
         if "--json" in sys.argv[2:]:
             import json
@@ -34,7 +34,7 @@ def main() -> int:
             from .handover import version_answer
 
             print(json.dumps(version_answer(
-                "PyTrackingAnalysis", __version__, Path(__file__).parent)))
+                APP_NAME, __version__, Path(__file__).parent)))
         else:
             print(__version__)
         return 0

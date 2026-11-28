@@ -5,13 +5,13 @@
 format = 1
 
 [app]
-name    = "PyTrackingAnalysis"
+name    = "pyTrack"
 summary = "Analyse fly-tracking recordings"
 icon    = "fa5s.route"
 colour  = "#c026d3"
 
 [windows.main]
-title = "PyTrackingAnalysis"
+title = "pyTrack"
 start = ["pytrack", "{folder}", "--person={person}"]
 
 [lookups.version]

@@ -675,6 +675,18 @@ def test_every_app_id_gets_a_desktop_entry():
     assert ids <= {cmd for cmd, _name, _comment in install_desktop._APPS}
 
 
+def test_desktop_entries_show_the_apps_name_and_keep_their_identifiers():
+    """A launcher shows the name people read. The entry's file name and its
+    icon's file name are what the desktop matches a window by, so they stay."""
+    from pytrackinganalysis import install_desktop
+
+    assert install_desktop._APPS and all(
+        name.startswith("pyTrack ") for _cmd, name, _comment in install_desktop._APPS)
+    assert [cmd for cmd, _name, _comment in install_desktop._APPS] == [
+        "pytrack-hub", "pytrack-config", "pytrack-qc", "pytrack-plots"]
+    assert install_desktop._ICON_NAME == "pytrackinganalysis"
+
+
 def test_gui_environment_strips_ibus_module_overrides(monkeypatch):
     import os
 
@@ -836,3 +848,253 @@ def test_the_qc_default_matches_the_analysis_core(qapp):
 
     core = inspect.signature(ExperimentMod.Experiment.qc).parameters["cutoff"].default
     assert _core_qc_cutoff() == pytest.approx(core)
+
+
+# --------------------------------------------------------------------------
+# The app's signature — its name and its badge, as the Lab Hub shows them
+# --------------------------------------------------------------------------
+
+def _rgb(image, x, y):
+    color = image.pixelColor(x, y)
+    return color.red(), color.green(), color.blue()
+
+
+@pytest.mark.parametrize("size", [16, 256])
+def test_the_badge_is_the_glyph_in_white_on_a_rounded_square_of_the_apps_colour(
+        qapp, size):
+    from PyQt6.QtGui import QColor
+
+    from pytrackinganalysis import APP_COLOR
+    from pytrackinganalysis.ui.icons import render_app_badge
+
+    badge = render_app_badge(size)
+    assert (badge.width(), badge.height()) == (size, size)
+    image = badge.toImage()
+
+    # Rounded: the very corner is left clear, on all four sides.
+    last = size - 1
+    for x, y in ((0, 0), (last, 0), (0, last), (last, last)):
+        assert image.pixelColor(x, y).alpha() == 0
+
+    # Just inside the top edge at mid-width is the square, in the app's colour.
+    colour = QColor(APP_COLOR)
+    assert image.pixelColor(size // 2, 1).alpha() == 255
+    assert _rgb(image, size // 2, 1) == (colour.red(), colour.green(), colour.blue())
+
+    # The glyph is white and sits in the middle: white pixels inside the
+    # central box it is drawn in, and none in the band around that box.
+    def is_white(x, y):
+        return min(_rgb(image, x, y)) >= 200
+
+    edge = round(size * 0.21)
+    inside = range(edge, size - edge)
+    white = [(x, y) for x in range(size) for y in range(size) if is_white(x, y)]
+    assert white, "the badge has no glyph"
+    assert all(x in inside and y in inside for x, y in white)
+    if size >= 64:
+        assert _rgb(image, size // 2, size // 2) == (255, 255, 255)
+
+
+def test_the_app_icon_holds_the_badge_at_every_size(qapp):
+    from pytrackinganalysis.ui import app_icon
+    from pytrackinganalysis.ui.icons import render_app_badge
+
+    icon = app_icon()
+    assert not icon.isNull()
+    assert sorted(size.width() for size in icon.availableSizes()) == [
+        16, 24, 32, 48, 64, 128, 256]
+    for size in icon.availableSizes():
+        assert icon.pixmap(size, 1.0).toImage() == render_app_badge(size.width()).toImage()
+
+
+def test_the_hub_opens_under_the_badge(qapp, no_dialogs, monkeypatch):
+    """``main()`` gives the application the badge, so the Hub's window — and
+    every dialog it opens — carries it in its title bar and the taskbar."""
+    import sys
+
+    from PyQt6.QtCore import QSize
+    from PyQt6.QtGui import QIcon
+
+    from pytrackinganalysis.apps import hub as hub_module
+    from pytrackinganalysis.ui.icons import render_app_badge
+
+    opened = []
+    monkeypatch.setattr(hub_module.HubWindow, "show", lambda self: opened.append(self))
+    monkeypatch.setattr(hub_module, "apply_theme", lambda *args, **kwargs: None)
+    monkeypatch.setattr(QApplication, "exec", staticmethod(lambda: 0))
+    monkeypatch.setattr(sys, "argv", ["pytrack"])
+    monkeypatch.delenv("LABHUB_PERSON", raising=False)
+    icon_before, desktop_file_before = qapp.windowIcon(), qapp.desktopFileName()
+    qapp.setWindowIcon(QIcon())
+    try:
+        assert hub_module.main() == 0
+        (window,) = opened
+        try:
+            assert not window.windowIcon().isNull()
+            assert (window.windowIcon().pixmap(QSize(32, 32), 1.0).toImage()
+                    == render_app_badge(32).toImage())
+            assert window.windowTitle() == "pyTrack — Analysis Hub"
+        finally:
+            window.close()
+    finally:
+        qapp.setWindowIcon(icon_before)
+        qapp.setDesktopFileName(desktop_file_before)
+
+
+def test_the_hub_has_no_bar_of_its_own_and_keeps_help_and_theme_in_the_clear_row(
+        hub, qapp):
+    """The window's own title bar carries the name and the badge, so nothing
+    sits above the tiles: the ribbon is the top of the window, and help and
+    the theme toggle close the row of clear buttons, as pyflic's Hub has it."""
+    from PyQt6.QtCore import Qt
+    from PyQt6.QtWidgets import QLabel
+
+    from pytrackinganalysis.ui import TopBar
+
+    hub.resize(1350, 860)
+    hub.show()
+    qapp.processEvents()
+
+    assert hub.findChildren(TopBar) == []
+    assert not hasattr(hub, "_top_bar")
+    assert hub.windowTitle() == "pyTrack — Analysis Hub"
+    assert hub._ribbon.mapTo(hub, hub._ribbon.rect().topLeft()).y() == 0
+    # The name is the title bar's to show, and the badge is the window's icon.
+    assert not [label for label in hub.findChildren(QLabel)
+                if label.text() == hub.windowTitle()]
+
+    row = hub._plot_dock.cornerWidget().layout()
+    buttons = [row.itemAt(i).widget() for i in range(row.count())]
+    assert [button.text() for button in buttons] == [
+        "Clear Analysis Tabs", "Clear Output", "Clear Errors", "", ""]
+    assert buttons[3] is hub._btn_help
+    assert buttons[4] is hub._btn_theme
+    clear_errors = buttons[2]
+    assert (clear_errors.geometry().right() < hub._btn_help.x()
+            < hub._btn_help.geometry().right() < hub._btn_theme.x())
+    for button in (hub._btn_help, hub._btn_theme):
+        # Icon-only and flat, and the size of the clear buttons beside it.
+        assert button.isVisible()
+        assert not button.icon().isNull()
+        assert button.toolButtonStyle() == Qt.ToolButtonStyle.ToolButtonIconOnly
+        assert button.autoRaise()
+        assert button.iconSize() == clear_errors.iconSize()
+        assert (button.y(), button.height()) == (clear_errors.y(), clear_errors.height())
+    assert hub._btn_help.toolTip() == "Help"
+    assert hub._btn_theme.toolTip() == "Toggle light / dark theme"
+
+
+def test_help_and_the_theme_toggle_do_in_the_clear_row_what_they_did_in_the_bar(
+        hub, monkeypatch):
+    from pytrackinganalysis.apps import hub as hub_module
+    from pytrackinganalysis.ui import settings as ui_settings
+
+    def shown(button):
+        return button.icon().pixmap(button.iconSize(), 1.0).toImage()
+
+    # Help: the help browser, on the first topic, with the Hub as its parent.
+    opened = []
+    monkeypatch.setattr(
+        hub_module, "open_getting_started",
+        lambda parent, *, topic_id: opened.append((parent, topic_id)))
+    hub._btn_help.click()
+    assert opened == [(hub, "getting_started")]
+
+    # The theme toggle: the other theme is applied and remembered, and the
+    # button turns from the moon into the sun. The application's real theme
+    # is left alone — every later test shares it.
+    theme = {"now": "light"}
+    monkeypatch.setattr(hub_module, "resolved_mode", lambda: theme["now"])
+    monkeypatch.setattr(hub_module, "apply_theme",
+                        lambda app, mode: theme.update(now=mode))
+    hub._retint_corner_buttons()
+    moon = shown(hub._btn_theme)
+    hub._btn_theme.click()
+    assert theme["now"] == "dark"
+    assert ui_settings.get("theme") == "dark"
+    assert shown(hub._btn_theme) != moon
+    assert not hub._btn_help.icon().isNull()
+
+
+def test_every_program_takes_the_badge_and_the_windows_app_id():
+    """Every program that opens a window of its own sets the icon, and tells
+    Windows whose window it is before the application — let alone a window —
+    exists."""
+    from pathlib import Path
+
+    from pytrackinganalysis import apps
+
+    programs = {}
+    for path in Path(apps.__file__).parent.glob("*.py"):
+        source = path.read_text(encoding="utf-8")
+        if "QApplication(sys.argv)" in source:
+            programs[path.stem] = source
+    assert set(programs) == {"hub", "config_editor", "qc_viewer", "plot_editor"}
+    for name, source in programs.items():
+        main = source[source.index("def main() -> int:"):]
+        assert "app.setWindowIcon(app_icon())" in main, name
+        assert "set_windows_app_id()" in main, name
+        assert main.index("set_windows_app_id()") < main.index("QApplication("), name
+
+
+def test_the_windows_app_id_is_set_on_windows_only_and_never_raises(monkeypatch):
+    """What can be checked away from Windows: the call that is made there,
+    that nothing is called anywhere else, and that a failure stays quiet."""
+    import ctypes
+    import sys
+    from types import SimpleNamespace
+
+    from pytrackinganalysis.ui import icons
+
+    asked = []
+    shell32 = SimpleNamespace(SetCurrentProcessExplicitAppUserModelID=asked.append)
+    monkeypatch.setattr(ctypes, "windll", SimpleNamespace(shell32=shell32), raising=False)
+
+    monkeypatch.setattr(sys, "platform", "linux")
+    icons.set_windows_app_id()
+    assert asked == []
+
+    monkeypatch.setattr(sys, "platform", "win32")
+    icons.set_windows_app_id()
+    assert asked == ["PletcherLab.pyTrack"]
+
+    def refuse(_app_id):
+        raise OSError("no shell")
+
+    shell32.SetCurrentProcessExplicitAppUserModelID = refuse
+    icons.set_windows_app_id()
+
+    monkeypatch.delattr(ctypes, "windll")
+    icons.set_windows_app_id()
+
+
+def test_the_manifest_states_the_same_signature():
+    """``labapp.toml`` is what the Lab Hub reads to draw this app's card; the
+    app draws its own badge from the package's constants. One signature."""
+    import tomllib
+    from pathlib import Path
+
+    from pytrackinganalysis import APP_COLOR, APP_GLYPH, APP_NAME
+
+    manifest = tomllib.loads(
+        (Path(__file__).resolve().parents[1] / "labapp.toml").read_text(encoding="utf-8"))
+    assert APP_NAME == "pyTrack"
+    assert manifest["app"]["name"] == APP_NAME
+    assert manifest["app"]["icon"] == APP_GLYPH
+    assert manifest["app"]["colour"].lower() == APP_COLOR.lower()
+    assert manifest["windows"]["main"]["title"] == APP_NAME
+
+
+def test_a_pdf_report_names_the_app_by_its_official_name(tmp_path):
+    """The PDF's Author is the shown name, pyTrack, not the package's name."""
+    from reportlab.platypus import Paragraph
+
+    from pytrackinganalysis import APP_NAME
+    from pytrackinganalysis.report.backends.reportlab_backend import _Doc
+
+    path = tmp_path / "report.pdf"
+    _Doc(str(path), "A report").build([Paragraph("text")])
+    data = path.read_bytes()
+    assert APP_NAME == "pyTrack"
+    assert b"/Author (pyTrack)" in data
+    assert b"PyTrackingAnalysis" not in data

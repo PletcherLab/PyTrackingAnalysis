@@ -34,6 +34,7 @@ from reportlab.platypus import (
     TableStyle,
 )
 
+from ... import APP_NAME
 from .. import model as m
 
 # --------------------------------------------------------------------------
@@ -134,7 +135,7 @@ class _Doc(BaseDocTemplate):
             path, pagesize=letter,
             leftMargin=_MARGIN, rightMargin=_MARGIN,
             topMargin=_MARGIN, bottomMargin=_MARGIN,
-            title=title, author="PyTrackingAnalysis",
+            title=title, author=APP_NAME,
         )
         self._doc_title = title
         frame = Frame(

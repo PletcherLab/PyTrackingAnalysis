@@ -267,7 +267,13 @@ def test_opening_an_experiment_panel_expands_the_sub_strip(hub, qapp):
     assert hub._experiment_expanded
     assert hub._sub_strip.isVisible()
     assert hub._panels["analyze"].y() == hub._ribbon_bottom() + 1
-    assert hub._panels["analyze"].y() > hub._strip.height() + hub._SUB_STRIP_HEIGHT
+    ## Under the sub-strip, not merely under the strip — measured from the
+    ## ribbon's top, which is the window's own now that no bar sits above
+    ## the tiles.
+    central = hub.centralWidget()
+    ribbon_top = hub._ribbon.mapTo(central, hub._ribbon.rect().topLeft()).y()
+    assert hub._panels["analyze"].y() == \
+        ribbon_top + hub._strip.height() + hub._SUB_STRIP_HEIGHT
 
 
 def test_choosing_a_container_tile_collapses_the_sub_strip(hub, qapp):

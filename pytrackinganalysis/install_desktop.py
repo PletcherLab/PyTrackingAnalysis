@@ -19,16 +19,17 @@ import subprocess
 import sys
 from pathlib import Path
 
+from . import APP_NAME
 from .gui_env import sanitize_input_method_environment
 
 _APPS = [
-    ("pytrack-hub", "PyTrackingAnalysis Hub",
+    ("pytrack-hub", f"{APP_NAME} Hub",
      "Load experiments, run analyses, view plots"),
-    ("pytrack-config", "PyTrackingAnalysis Config Editor",
+    ("pytrack-config", f"{APP_NAME} Config Editor",
      "Edit tracking_config.yaml and saved script recipes"),
-    ("pytrack-qc", "PyTrackingAnalysis QC Viewer",
+    ("pytrack-qc", f"{APP_NAME} QC Viewer",
      "Per-tracker data-quality tables and plots"),
-    ("pytrack-plots", "PyTrackingAnalysis Plot Editor",
+    ("pytrack-plots", f"{APP_NAME} Plot Editor",
      "Style and export publication figures"),
 ]
 

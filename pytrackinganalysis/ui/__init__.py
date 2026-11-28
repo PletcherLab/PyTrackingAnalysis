@@ -5,7 +5,7 @@ renamed to ``Ptrack*`` so the QSS rules don't collide if both projects
 ever share a process.
 """
 
-from .icons import app_icon, icon
+from .icons import app_icon, icon, set_windows_app_id
 from .theme import Category, ThemeMode, apply_theme, category_color, current_mode, resolved_mode
 from .widgets import ActionButton, Card, OutputLog, PlotDock, SidebarNav, TopBar
 from .zoom import ZoomableImageView, ZoomableTextView
@@ -27,4 +27,5 @@ __all__ = [
     "app_icon",
     "icon",
     "resolved_mode",
+    "set_windows_app_id",
 ]

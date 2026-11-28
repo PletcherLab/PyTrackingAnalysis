@@ -22,6 +22,16 @@ try:
 except PackageNotFoundError:
     __version__ = "unknown"
 
+# The app's signature, as the Lab Hub shows it on this app's card: the name
+# people read, and a badge of one Font Awesome glyph in white on a rounded
+# square of the app's colour (drawn by ui/icons.py). labapp.toml states the
+# same three, and tests/test_hub_and_widgets.py holds the two together.
+# APP_NAME is only ever *shown*: the package, the commands, the settings
+# folder and the desktop entries keep the names they have.
+APP_NAME = "pyTrack"
+APP_GLYPH = "fa5s.route"
+APP_COLOR = "#c026d3"
+
 # qtawesome (icons) and pyqtdarktheme both depend on qtpy, which by default
 # probes for PyQt5 first and only falls through to PyQt6 if no earlier binding
 # is found. This codebase is PyQt6-only — pin qtpy to it so users don't need

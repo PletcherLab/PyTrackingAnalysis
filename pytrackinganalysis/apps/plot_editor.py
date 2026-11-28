@@ -46,9 +46,10 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from .. import APP_NAME
 from .. import pubfigures as pf
 from ..help import HelpButton, make_topbar_help_button
-from ..ui import TopBar, app_icon, apply_theme
+from ..ui import TopBar, app_icon, apply_theme, set_windows_app_id
 from ..ui import settings as ui_settings
 
 
@@ -182,7 +183,7 @@ def _combo(items=()) -> QComboBox:
 class PlotEditorWindow(QMainWindow):
     def __init__(self, initial_path: str | None = None):
         super().__init__()
-        self.setWindowTitle("PyTrack Plot Editor")
+        self.setWindowTitle(f"{APP_NAME} Plot Editor")
         self.resize(1380, 860)
 
         self._experiment = None
@@ -1017,6 +1018,7 @@ class PlotEditorWindow(QMainWindow):
 
 
 def main() -> int:
+    set_windows_app_id()
     app = QApplication.instance() or QApplication(sys.argv)
     app.setDesktopFileName("pytrack-plots")
     app.setWindowIcon(app_icon())

@@ -29,7 +29,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from .. import layout
+from .. import APP_NAME, layout
 from ..help import make_topbar_help_button
 from ..ui import ActionButton, Category, TopBar, apply_theme, icon, resolved_mode
 from .actions import ACTIONS, validation_issues
@@ -49,7 +49,7 @@ class ScriptEditorWindow(QMainWindow):
     def __init__(self, config_path: str | Path, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._config_path = Path(config_path).expanduser().resolve()
-        self.setWindowTitle(f"PyTrackingAnalysis — Script Editor — {self._config_path.name}")
+        self.setWindowTitle(f"{APP_NAME} — Script Editor — {self._config_path.name}")
         self.resize(1400, 860)
 
         ## Sections (ADR-0006): a tracking_config.yaml has one (its scripts);

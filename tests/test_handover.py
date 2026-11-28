@@ -119,7 +119,7 @@ def test_the_hub_says_whose_it_is_and_keeps_the_person(qapp):  # noqa: F811
 
     opened = HubWindow(person="scott")
     try:
-        assert opened.windowTitle() == "PyTrackingAnalysis — Analysis Hub · scott"
+        assert opened.windowTitle() == "pyTrack — Analysis Hub · scott"
         assert opened.person == "scott"
     finally:
         opened.close()
@@ -130,7 +130,7 @@ def test_the_hub_opened_for_nobody_is_titled_as_it_always_was(qapp):  # noqa: F8
 
     opened = HubWindow()
     try:
-        assert opened.windowTitle() == "PyTrackingAnalysis — Analysis Hub"
+        assert opened.windowTitle() == "pyTrack — Analysis Hub"
         assert opened.person is None
     finally:
         opened.close()
@@ -145,7 +145,7 @@ def test_version_json_prints_one_json_object(capsys, monkeypatch):
     assert module_cli.main() == 0
     answer = json.loads(capsys.readouterr().out)
     assert set(answer) == {"name", "version", "commit"}
-    assert answer["name"] == "PyTrackingAnalysis"
+    assert answer["name"] == "pyTrack"
     assert answer["version"] == pytrackinganalysis.__version__
 
 

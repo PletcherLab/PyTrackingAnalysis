@@ -54,6 +54,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from .. import APP_NAME
 from .. import Experiment as ExperimentMod
 from .. import removals
 from ..help import make_topbar_help_button
@@ -71,6 +72,7 @@ from ..ui import (
     apply_theme,
     icon,
     resolved_mode,
+    set_windows_app_id,
 )
 from ..ui import settings as ui_settings
 from ..ui.table_model import DataFrameModel
@@ -125,7 +127,7 @@ class QcViewerWindow(QMainWindow):
 
     def __init__(self, initial_project: str | None = None) -> None:
         super().__init__()
-        self.setWindowTitle("PyTrackingAnalysis — QC Viewer")
+        self.setWindowTitle(f"{APP_NAME} — QC Viewer")
         self.resize(1430, 860)
         self._exp: ExperimentMod.Experiment | None = None
         self._project_dir: Optional[Path] = None
@@ -311,7 +313,7 @@ class QcViewerWindow(QMainWindow):
         self._project_dir = path
         self._path_lbl.setText(path.name or str(path))
         self._path_lbl.setToolTip(str(path))
-        self.setWindowTitle(f"PyTrackingAnalysis — QC Viewer — {path.name}")
+        self.setWindowTitle(f"{APP_NAME} — QC Viewer — {path.name}")
         self._log.append_line(f"Loading experiment from {path}…")
 
         # The worker returns a message, so hand the Experiment back through a cell.
@@ -696,6 +698,7 @@ def _scalar(value) -> float:
 # ---------------------------------------------------------------------------
 
 def main() -> int:
+    set_windows_app_id()
     app = QApplication.instance() or QApplication(sys.argv)
     # Wayland uses the desktop-file name as the app id for taskbar icons;
     # setWindowIcon covers X11/Windows/macOS and window title bars.

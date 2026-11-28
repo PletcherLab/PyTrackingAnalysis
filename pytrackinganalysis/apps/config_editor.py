@@ -40,6 +40,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from .. import APP_NAME
 from .. import about as about_mod
 from .. import config_validation
 from .. import layout
@@ -56,6 +57,7 @@ from ..ui import (
     apply_theme,
     icon,
     resolved_mode,
+    set_windows_app_id,
 )
 from ..ui import settings as ui_settings
 from ._config_tabs import AboutTab, CountingRegionsTab, GlobalTab, TrackingRegionsTab
@@ -736,11 +738,11 @@ class ConfigEditorWindow(QMainWindow):
 
     def _set_title(self, path: Path | None) -> None:
         if path is None:
-            self.setWindowTitle("PyTrackingAnalysis — Config Editor")
+            self.setWindowTitle(f"{APP_NAME} — Config Editor")
             self._path_label.setText("No file loaded")
             self._path_label.setToolTip("")
         else:
-            self.setWindowTitle(f"PyTrackingAnalysis — Config Editor — {path.name}")
+            self.setWindowTitle(f"{APP_NAME} — Config Editor — {path.name}")
             self._path_label.setText(path.name)
             self._path_label.setToolTip(str(path))
 
@@ -867,6 +869,7 @@ class ConfigEditorWindow(QMainWindow):
 # ---------------------------------------------------------------------------
 
 def main() -> int:
+    set_windows_app_id()
     app = QApplication.instance() or QApplication(sys.argv)
     app.setDesktopFileName("pytrack-config")
     app.setWindowIcon(app_icon())
