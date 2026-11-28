@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Callable
 
 from ..gui_env import sanitize_input_method_environment
+from ..handover import take_person, titled
 
 sanitize_input_method_environment()
 
@@ -189,9 +190,13 @@ class HubWindow(QMainWindow):
 
     _BATCH_PROJECT_COLUMN_MAX_WIDTH = PROJECT_COLUMN_MAX_WIDTH
 
-    def __init__(self, initial_project: str | None = None) -> None:
+    def __init__(self, initial_project: str | None = None,
+                 person: str | None = None) -> None:
         super().__init__()
-        self.setWindowTitle("PyTrackingAnalysis — Analysis Hub")
+        #: Who the window was opened for, when a launcher said
+        #: (pytrackinganalysis.handover). Kept for as long as it is open.
+        self.person: str | None = person
+        self.setWindowTitle(titled("PyTrackingAnalysis — Analysis Hub", person))
         self.resize(1350, 860)
 
         self._exp: ExperimentMod.Experiment | None = None
@@ -4693,8 +4698,9 @@ def main() -> int:
     mode = ui_settings.get("theme", "auto")
     apply_theme(app, mode=mode)
 
-    initial = sys.argv[1] if len(sys.argv) > 1 else None
-    win = HubWindow(initial_project=initial)
+    person, rest = take_person(sys.argv[1:])
+    initial = rest[0] if rest else None
+    win = HubWindow(initial_project=initial, person=person)
     win.show()
     return app.exec()
 

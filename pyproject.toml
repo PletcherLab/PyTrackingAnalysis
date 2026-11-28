@@ -1,6 +1,6 @@
 [project]
 name = "pytrackinganalysis"
-version = "0.1.0"
+dynamic = ["version"]
 description = "Tracker-data analysis with a three-app PyQt6 UI (Hub / Config / QC)."
 readme = "README.md"
 requires-python = ">=3.13"
@@ -46,8 +46,20 @@ pytrack-plots  = "pytrackinganalysis.apps.plot_editor:main"
 pytrack-install-desktop = "pytrackinganalysis.install_desktop:main"
 
 [build-system]
-requires = ["hatchling"]
+requires = ["hatchling", "hatch-vcs"]
 build-backend = "hatchling.build"
+
+# The version comes from git and is never typed: the last tag that names a version, such
+# as v0.1.0, then the number of commits since and the commit itself. Until the repository
+# has such a tag the version starts from 0.0.
+[tool.hatch.version]
+source = "vcs"
+fallback-version = "0.0.0"
+
+# The version is worked out when the environment is built. These keys make uv build it
+# again after a new commit or tag, so the package never goes on stating an old commit.
+[tool.uv]
+cache-keys = [{ file = "pyproject.toml" }, { git = { commit = true, tags = true } }]
 
 [tool.hatch.build.targets.wheel]
 packages = ["pytrackinganalysis"]

@@ -1,0 +1,18 @@
+# The App Manifest: what the Lab Hub reads to learn what this app is and can do.
+# Its shape and rules are in PletcherLabHub/docs/LAB_APP_STANDARD.md.
+# Change it in the same commit as any command it names.
+
+format = 1
+
+[app]
+name    = "PyTrackingAnalysis"
+summary = "Analyse fly-tracking recordings"
+icon    = "fa5s.route"
+colour  = "#c026d3"
+
+[windows.main]
+title = "PyTrackingAnalysis"
+start = ["pytrack", "{folder}", "--person={person}"]
+
+[lookups.version]
+ask = ["python", "-m", "pytrackinganalysis", "version", "--json"]

@@ -14,6 +14,13 @@ from __future__ import annotations
 
 import importlib
 import os
+from importlib.metadata import PackageNotFoundError, version as _pkg_version
+
+# The version comes from git (hatch-vcs, pyproject.toml) and is never typed.
+try:
+    __version__: str = _pkg_version("pytrackinganalysis")
+except PackageNotFoundError:
+    __version__ = "unknown"
 
 # qtawesome (icons) and pyqtdarktheme both depend on qtpy, which by default
 # probes for PyQt5 first and only falls through to PyQt6 if no earlier binding
