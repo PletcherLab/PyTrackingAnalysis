@@ -525,6 +525,25 @@ def test_closing_with_unsaved_removals_asks_first(qc_window, replicate, dialogs)
     assert len(dialogs["question"]) == 2
 
 
+def test_reloading_with_unsaved_removals_asks_first(
+        qc_window, replicate, dialogs, monkeypatch):
+    from pytrackinganalysis.apps import qc_viewer
+
+    started = []
+    monkeypatch.setattr(qc_viewer.TaskWorker, "start",
+                        lambda worker: started.append(worker))
+    panel = qc_window._removals_panel
+    panel.table.item(panel_row(panel, "T_1"), 0).setCheckState(Qt.CheckState.Checked)
+
+    dialogs["answer"]["question"] = QMessageBox.StandardButton.Cancel
+    qc_window._reload()
+    assert not started and panel.has_unsaved_changes()     # nothing reloaded
+    dialogs["answer"]["question"] = QMessageBox.StandardButton.Save
+    qc_window._reload()
+    assert on_disk(replicate) == {"T_1": removals.DEFAULT_REASON}
+    assert len(started) == 1
+
+
 # ---- the Hub's removals window ---------------------------------------------
 
 def test_the_hubs_window_never_writes_over_an_unreadable_file(tmp_path, qapp, dialogs):
