@@ -95,9 +95,10 @@ usually with no test failing in this repository.
    - Identifiers never change for the name's sake: the repository, the commands, the Python
      package, file names, column names, record fields and keys.
 6. **Carry no copy of another Lab App.** Never add another lab app as a dependency, import
-   one, or vendor its code. The three analysis apps share one small module, `handover.py`:
-   pyFLIC's is the original, and pyTrack and pySurv keep copies listed in their
-   `MIRRORED.md`. Keep the copies in step through that ledger.
+   one, or vendor its code. The three analysis apps share one small module, `handover.py`,
+   and a few others. pyFLIC's `handover.py` is the original. pySurv lists its copies in
+   `MIRRORED.md`; pyTrack's are pinned by its mirror tests (`tests/*_mirror.py`). Keep the
+   copies in step.
 7. **Treat the data contract with LabData as shared.** The files LabData reads from this
    app, and the files it writes for this app to read, are listed in the section for this
    app below and specified in `../labdata_project/specs/SOURCE_FORMATS.md`. Change their
@@ -185,8 +186,9 @@ Build none of these unasked, and avoid choices that would block them.
 | Window `config`, "pyTrack — Config Editor", `needs_folder = true` | `pytrack-config {folder} --person={person}` | Wizard steps **Describe it in pyTrack** and **Check its regions** |
 | Lookup `version` | `python -m pytrackinganalysis version --json` | The card's version; **Copy pyTrack's version** for LabData's **Code version** |
 
-The Handover is read by `pytrackinganalysis/handover.py`, a copy of pyFLIC's
-(`MIRRORED.md`).
+The Handover is read by `pytrackinganalysis/handover.py`, a copy of pyFLIC's, pinned by
+`tests/test_handover_mirror.py`. The Analysis Hub's **Edit config…** passes its own person
+to the Config Editor it starts.
 
 ### What the Wizards rely on
 
@@ -198,14 +200,15 @@ They rely on this behaviour:
   `tracking_config.yaml` beside `data/`.
   - Opened for a person, its title names them, and **Experimenter** starts as their handle
     when the About names nobody.
+  - **From data** reads the regions from the workbook in `data/`, even before a config is
+    saved.
   - Regions to leave out are ticked under **Removed**, with a **Reason**, on **Tracking
     regions**, and kept in `removed_regions.yaml`.
+  - For a member of an analysis, it opens the run's config through `tracking_member.yaml`,
+    and never writes into that pointer file or the run's folder.
 - **The main window.** Given a Project's folder, it opens that Project.
   **Initialize existing directory…**, on the **Create/Load** card, makes a Project of an
   analysis folder LabData made, filling in **Directory** from the folder it was opened on.
-
-Known gap: **From data** is hidden when the Config Editor opens on a folder with no config
-yet, which is the Wizard's path, so the Wizard offers **Generate N regions**.
 
 Labels the Wizards quote from pyTrack's windows: **About**, **Add factor**, **Create
 report**, **Create/Load**, **Design**, **Directory**, **Edit config…**, **Experiment
@@ -237,4 +240,5 @@ Specified in `../labdata_project/specs/SOURCE_FORMATS.md` (sections "pytrackinga
 ### Integration tests in this repository
 
 `tests/test_handover.py`, `tests/test_handover_mirror.py`, `tests/test_about_section.py`,
-`tests/test_about_mirror.py`, `tests/test_hub_and_widgets.py`.
+`tests/test_about_mirror.py`, `tests/test_hub_and_widgets.py`,
+`tests/test_removed_regions_windows.py`, `tests/test_member_names_config.py`.
