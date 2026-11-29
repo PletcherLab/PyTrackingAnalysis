@@ -351,6 +351,16 @@ class ConfigEditorWindow(QMainWindow):
         """Open the config at *path*. *replicate* is the folder whose removed
         regions the Tracking Regions tab shows: the config's own folder unless
         the window was opened on a replicate that reads another's config."""
+        if path.name.lower() == layout.MEMBER_FILENAME:
+            ## The pointer is the catalogue's file, never a config: open the
+            ## config it names, for the replicate holding it (ADR-0020), as
+            ## opening the replicate's folder does. Loaded as it is, a save
+            ## would write a config into it.
+            named = layout.config_location(path.parent)
+            if named.problem:
+                QMessageBox.warning(self, "Cannot open the config", named.problem)
+                return
+            path, replicate = Path(named.path), path.parent
         try:
             with open(path, encoding="utf-8") as f:
                 text = f.read()

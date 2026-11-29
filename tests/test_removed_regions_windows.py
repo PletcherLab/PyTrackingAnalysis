@@ -402,6 +402,27 @@ def test_from_data_reads_the_data_the_member_names(tmp_path, open_editor):
     assert window._tracking_tab.data_region_names() == ["T_1", "T_2", "T_3"]
 
 
+def test_opening_the_pointer_itself_opens_the_config_it_names(
+        tmp_path, open_editor, dialogs):
+    """tracking_member.yaml is LabData's, and only read here. Opened as a
+    file (Open…, or pytrack-config <file>), it was loaded as a config, and a
+    save wrote global: and the regions into it."""
+    store = managed_root(tmp_path)
+    run = make_run(store, RUN1, regions=("T_1", "T_2"))
+    member = pointer(analysis_dir(store) / RUN1, RUN1)
+    pointer_file = member / "tracking_member.yaml"
+    before = pointer_file.read_bytes()
+
+    window = open_editor(pointer_file)
+    assert window._current_path.resolve() == (run / "tracking_config.yaml").resolve()
+    tick(window._tracking_tab, "T_1", "dead")
+    window._save()
+
+    assert pointer_file.read_bytes() == before
+    assert on_disk(member) == {"T_1": "dead"}
+    assert not os.path.exists(removals.removals_path(run))
+
+
 def test_a_pointer_that_cannot_be_followed_still_titles_the_window(
         tmp_path, open_editor, dialogs):
     from pytrackinganalysis import layout
