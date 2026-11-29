@@ -329,6 +329,93 @@ def test_a_folder_with_no_config_yet_keeps_removals_beside_it(tmp_path, open_edi
     assert str(member) in tab.removals_note.text()
 
 
+# ---- the window keeps the folder it was opened on ----------------------------
+
+def test_reloading_a_changed_config_keeps_the_members_removals(
+        tmp_path, open_editor, monkeypatch):
+    """Reload from disk re-reads the run's config; the removals are still the
+    member's. It used to move them to the run's folder, show the run's file,
+    and write the next save there, beside a recording's config (ADR-0020)."""
+    store = managed_root(tmp_path)
+    run = make_run(store, RUN1, regions=("T_1", "T_2"))
+    member = pointer(analysis_dir(store) / RUN1, RUN1)
+    declare(member, {"T_2": "dead"})
+    window = open_editor(member)
+    tab = window._tracking_tab
+
+    ## Another program rewrites the run's config while the window is open.
+    config = yaml.safe_load((run / "tracking_config.yaml").read_text())
+    config["global"]["fps"] = 5
+    (run / "tracking_config.yaml").write_text(yaml.safe_dump(config, sort_keys=False))
+    monkeypatch.setattr(window, "_ask_changed_on_disk", lambda *args: "reload")
+    window._save()
+
+    assert shown(tab, "T_2") == (True, "dead")
+    assert str(member / removals.REMOVALS_FILENAME) in tab.removals_note.text()
+    tick(tab, "T_1", "escaped")
+    window._save()
+    assert on_disk(member) == {"T_1": "escaped", "T_2": "dead"}
+    assert not os.path.exists(removals.removals_path(run))
+
+
+def test_a_save_as_that_writes_nothing_leaves_the_window_as_it_was(
+        tmp_path, open_editor, dialogs, monkeypatch):
+    """A Save as refused (a field to fix) used to adopt the new file anyway,
+    and read that folder's removals over the ticks not yet saved."""
+    from PyQt6.QtWidgets import QFileDialog
+
+    member = recording(tmp_path / "Rep1")
+    window = open_editor(member)
+    tab = window._tracking_tab
+    opened = window._current_path
+    tick(tab, "T_1", "dead")
+
+    elsewhere = tmp_path / "Rep2"
+    elsewhere.mkdir()
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", staticmethod(
+        lambda *args, **kwargs: (str(elsewhere / "tracking_config.yaml"), "")))
+    monkeypatch.setattr(window._global_tab, "validation_errors",
+                        lambda: ["fps: not a number"])
+    window._save_as()
+
+    assert dialogs["warning"]                       # "Fix these fields first"
+    assert not (elsewhere / "tracking_config.yaml").exists()
+    assert window._current_path == opened
+    assert tab.removed_regions() == {"T_1": "dead"} and tab.removals_changed()
+    assert str(member / removals.REMOVALS_FILENAME) in tab.removals_note.text()
+
+
+def test_from_data_reads_the_data_the_member_names(tmp_path, open_editor):
+    """A member's tracking_member.yaml may name its data (a clock-repaired
+    copy, say): From data reads that recording, as the loader does, not the
+    data/ beside the run's config."""
+    from test_experiment_integration import write_project as _recording
+
+    store = managed_root(tmp_path)
+    make_run(store, RUN1, regions=("T_1", "T_2"))
+    copy = _recording(tmp_path / "copy", regions=("T_1", "T_2", "T_3")) / "data"
+    member = analysis_dir(store) / RUN1
+    member.mkdir()
+    pointer(member, RUN1, data_folder=os.path.relpath(copy, member).replace(os.sep, "/"))
+    window = open_editor(member)
+
+    assert window._tracking_tab.data_region_names() == ["T_1", "T_2", "T_3"]
+
+
+def test_a_pointer_that_cannot_be_followed_still_titles_the_window(
+        tmp_path, open_editor, dialogs):
+    from pytrackinganalysis import layout
+
+    member = tmp_path / "M1"
+    member.mkdir()
+    (member / layout.MEMBER_FILENAME).write_text(
+        "config: ../missing/tracking_config.yaml\n")
+    window = open_editor(member)
+
+    assert dialogs["warning"]
+    assert window.windowTitle() == "pyTrack — Config Editor"
+
+
 # ---- the QC Viewer ---------------------------------------------------------
 
 @pytest.fixture

@@ -111,12 +111,15 @@ class ConfigEditorWindow(QMainWindow):
         # filed — so a save compares the file with this first and never
         # overwrites a change silently (ADR-0019).
         self._file_as_read: dict[str, Optional[str]] = {}
+        # The folder the window works for (:meth:`_set_replicate`): the
+        # config's own, or the replicate it was opened on when that reads its
+        # recording's config (ADR-0020). None until a config is in hand.
+        self._replicate: Optional[Path] = None
 
         self._build_ui()
-        if person:
-            ## Whose window it is, from the start: the config named below may
-            ## be one the window cannot open, and then nothing else titles it.
-            self._set_title(None)
+        ## Titled from the start, and for whom: the config named below may be
+        ## one the window cannot open, and then nothing else titles it.
+        self._set_title(None)
 
         # Resolve initial path: explicit arg, cwd, or package default.
         if initial_path:
@@ -354,14 +357,8 @@ class ConfigEditorWindow(QMainWindow):
             QMessageBox.critical(self, "Error", f"Could not load file:\n{err}")
             return
         self._loaded_config = config if isinstance(config, dict) else {}
-        ## The recording beside this config is where a plate that is not
-        ## fixed by the rig comes from (Paired Open Field, ADR-0016).
-        experiment_dir = path.parent
-        self._tracking_tab.set_regions_source(
-            lambda: project_mod.tracking_regions_in_data(experiment_dir))
         self._about_tab.set_location(path)
-        self._tracking_tab.set_removals_location(
-            Path(replicate) if replicate is not None else path.parent)
+        self._set_replicate(Path(replicate) if replicate is not None else path.parent)
         self._loading = True
         try:
             self._global_tab.load(config)
@@ -390,6 +387,18 @@ class ConfigEditorWindow(QMainWindow):
         self._refresh_dirty()
         ui_settings.add_recent_project(path.parent)
 
+    def _set_replicate(self, folder: Path) -> None:
+        """Work for the replicate in *folder*: its removed regions are kept
+        there (ADR-0021), and its recording is the one From data reads, found
+        as the loader finds it (ADR-0016, ADR-0018). It is the config's own
+        folder, unless the window was opened on a replicate that reads its
+        recording's config (ADR-0020), which it stays for as long as that
+        config is open, a reload from disk included."""
+        self._replicate = folder
+        self._tracking_tab.set_regions_source(
+            lambda: project_mod.tracking_regions_in_data(folder))
+        self._tracking_tab.set_removals_location(folder)
+
     def _save(self) -> None:
         if self._current_path is None:
             self._save_as()
@@ -401,13 +410,14 @@ class ConfigEditorWindow(QMainWindow):
         path, _ = QFileDialog.getSaveFileName(
             self, "Save config", start, "YAML files (*.yaml *.yml);;All files (*)"
         )
-        if path:
-            self._write(Path(path))
+        ## Only a file that was written is adopted: a refused save leaves the
+        ## window on its own file, with its unsaved removals still ticked.
+        if path and self._write(Path(path)):
             self._current_path = Path(path)
             self._about_tab.set_location(self._current_path)
             ## The removals just saved were the old folder's; the new
             ## config's folder has its own.
-            self._tracking_tab.set_removals_location(self._current_path.parent)
+            self._set_replicate(self._current_path.parent)
             self._set_title(self._current_path)
 
     def _maybe_seed_required_regions(self) -> None:
@@ -616,7 +626,11 @@ class ConfigEditorWindow(QMainWindow):
             return True
         choice = self._ask_changed_on_disk(path, before, now)
         if choice == "reload":
-            self._load_path(path)
+            ## Still the same replicate: for one reading its recording's
+            ## config, the removals are not beside the config.
+            same = (self._current_path is not None
+                    and self._file_key(self._current_path) == key)
+            self._load_path(path, replicate=self._replicate if same else None)
         return choice == "overwrite"
 
     def _ask_changed_on_disk(self, path: Path, before, now) -> str:
