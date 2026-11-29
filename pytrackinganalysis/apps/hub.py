@@ -22,7 +22,7 @@ from typing import Callable
 
 from .. import APP_NAME
 from ..gui_env import sanitize_input_method_environment
-from ..handover import take_person, titled
+from ..handover import ENV_PERSON, take_person, titled
 
 sanitize_input_method_environment()
 
@@ -3813,6 +3813,15 @@ class HubWindow(QMainWindow):
         when a replicate is the current directory).
         """
         args = [sys.executable, "-m", "pytrackinganalysis", which]
+        if which == "config":
+            ## The Config Editor takes the Handover too (labapp.toml): it is
+            ## opened for this window's person, not for whoever the variable
+            ## it would inherit names — and for nobody when this window is
+            ## nobody's. With nothing handed over it is started as before.
+            if self.person:
+                args.append(f"--person={self.person}")
+            elif os.environ.get(ENV_PERSON, "").strip():
+                args.append("--person=")
         target = directory if directory is not None else self._project_dir
         if target:
             args.append(str(target))

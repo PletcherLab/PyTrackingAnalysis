@@ -7,7 +7,9 @@
 # copy to the origin's text.  The copy differs from the origin only in this
 # note.
 #
-# This package's use of it: the Hub's title (apps/hub.py), and
+# This package's use of it: the Hub's title (apps/hub.py), which hands its
+# person on to the Config Editor it opens; the Config Editor's title and its
+# Experimenter (apps/config_editor.py); and
 # ``python -m pytrackinganalysis version`` (__main__.py).
 
 """What a launcher hands this app as it starts it, and how the app states its version.

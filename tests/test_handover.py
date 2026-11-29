@@ -137,6 +137,49 @@ def test_the_hub_opened_for_nobody_is_titled_as_it_always_was(qapp):  # noqa: F8
         opened.close()
 
 
+@pytest.mark.parametrize(("person", "environ", "handed"), [
+    ("scott", {}, "--person=scott"),
+    ("scott", {"LABHUB_PERSON": "alex"}, "--person=scott"),
+    ## Opened for nobody (--person=) with the variable set: the child is too.
+    (None, {"LABHUB_PERSON": "alex"}, "--person="),
+    ## Nothing handed over: launched exactly as it always was.
+    (None, {}, None),
+])
+def test_the_hub_opens_the_config_editor_for_its_own_person(
+        qapp, monkeypatch, tmp_path, person, environ, handed):  # noqa: F811
+    """The Config Editor a Hub opens is the Hub's person's, as the Hub keeps
+    its person while it is open: not whoever the variable it inherited names,
+    and nobody when the Hub is nobody's."""
+    from pytrackinganalysis.apps import hub as hub_mod
+
+    launched = []
+
+    class _Proc:
+        pid = 1
+
+        def poll(self):
+            return 0
+
+    monkeypatch.setattr(hub_mod.subprocess, "Popen",
+                        lambda args, **kwargs: launched.append(args) or _Proc())
+    monkeypatch.delenv("LABHUB_PERSON", raising=False)
+    for key, value in environ.items():
+        monkeypatch.setenv(key, value)
+    opened = hub_mod.HubWindow(person=person)
+    try:
+        opened._launch_subapp("config", tmp_path)
+        opened._launch_subapp("qc", tmp_path)
+    finally:
+        opened.close()
+
+    config, qc = launched
+    assert config[-1] == qc[-1] == str(tmp_path)
+    assert [arg for arg in config if arg.startswith("--person")] == \
+        ([handed] if handed is not None else [])
+    ## The QC Viewer takes no person: its first argument is its folder.
+    assert not [arg for arg in qc if arg.startswith("--person")]
+
+
 def test_the_version_is_not_typed():
     assert pytrackinganalysis.__version__ not in ("", "unknown")
 
