@@ -14,5 +14,13 @@ colour  = "#c026d3"
 title = "pyTrack"
 start = ["pytrack", "{folder}", "--person={person}"]
 
+[windows.config]
+title = "pyTrack — Config Editor"
+start = ["pytrack-config", "{folder}", "--person={person}"]
+# Opened only on a recording's folder (from the Lab Hub's wizard), never bare:
+# started bare, from the root of pyTrack's clone, the editor would open the
+# tracking_config.yaml there.
+needs_folder = true
+
 [lookups.version]
 ask = ["python", "-m", "pytrackinganalysis", "version", "--json"]

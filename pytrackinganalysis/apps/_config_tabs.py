@@ -1875,10 +1875,18 @@ class AboutTab(QWidget):
     is no longer written. A level the file describes but the design never
     declared has no row: it is not this tab's to drop, so it is kept, and
     saving warns that it is undeclared.
+
+    Opened for a person (*person*, a lab handle such as ``scott``), a
+    recording that names no experimenter starts with their handle in
+    Experimenter, as one that names no organism starts with
+    :data:`DEFAULT_ORGANISM` (:meth:`starting_values`).
     """
 
-    def __init__(self, global_tab: GlobalTab):
+    def __init__(self, global_tab: GlobalTab, person: str | None = None):
         super().__init__()
+        #: Whom the window was opened for, or ``None``. Fixed while it is
+        #: open: the Experimenter of a recording that names none.
+        self.person: str | None = person
         self._global_tab = global_tab
         #: The file's ``about:`` as loaded. Written back as it is for as long
         #: as the form says what it said at load.
@@ -2185,6 +2193,16 @@ class AboutTab(QWidget):
                               for level in levels}
         self._at_load = self.section()
 
+    def starting_values(self) -> dict[str, str]:
+        """What a field holds when the file names nothing there: the
+        organism's default and, opened for a person, their handle as the
+        experimenter. Typed in, not placeholders, so the first edit to the
+        section saves them with the rest."""
+        values = {"organism": DEFAULT_ORGANISM}
+        if self.person:
+            values["experimenter"] = self.person
+        return values
+
     def _fill(self) -> None:
         """Set every widget from :attr:`_base`."""
         section = self._base
@@ -2195,9 +2213,11 @@ class AboutTab(QWidget):
             else:
                 widget.setText(text)
         ## Filled before load() notes what the form says, so a file that names
-        ## no organism still opens untouched and is written back as it was.
-        if not self.organism.text():
-            self.organism.setText(DEFAULT_ORGANISM)
+        ## no organism (or, opened for a person, no experimenter) still opens
+        ## untouched and is written back as it was.
+        for key, value in self.starting_values().items():
+            if not self._text_widgets[key].text():
+                self._text_widgets[key].setText(value)
         run = about_mod._text(section.get(about_mod.RUN_KEY))
         self.run_value.setText(run)
         self._form.setRowVisible(self.run_value, bool(run))

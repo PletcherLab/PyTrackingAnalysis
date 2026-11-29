@@ -1481,6 +1481,173 @@ def test_a6_this_recordings_own_config_and_an_unreadable_one_are_refused(
     assert window._dump_config()[KEY] == MINE
 
 
+# ---- The experimenter, opened for a person (2026-11-28) ---------------------
+#
+# Opened for the Lab Hub's Current Person, a recording that names no
+# experimenter starts with their handle, exactly as one that names no organism
+# starts with Drosophila melanogaster: typed in, not a placeholder; a file only
+# opened is not changed by it; the first edit to the section saves it with the
+# rest. The command line that hands the person over is in test_handover.py.
+
+@pytest.fixture
+def open_for(qapp, dialogs):
+    """Open the Config Editor on a recording's config (or its folder) for a
+    person."""
+    from pytrackinganalysis.apps.config_editor import ConfigEditorWindow
+
+    windows = []
+
+    def _open(target, person):
+        window = ConfigEditorWindow(str(target), person=person)
+        windows.append(window)
+        return window
+
+    yield _open
+    for window in windows:
+        window.close()
+
+
+def test_a_recording_that_names_no_experimenter_starts_with_the_persons_handle(
+        tmp_path, open_for):
+    member = recording(tmp_path / "M1", about={"title": "T"})
+    window = open_for(member, "ada")
+    tab = window._about_tab
+
+    assert tab.experimenter.text() == "ada"                  # typed in, not a placeholder
+    assert tab.experimenter.placeholderText() != "ada"
+    ## Only opened, the file is not changed by it, as by the organism's default.
+    assert not is_dirty(window)
+    assert window._dump_config()[KEY] == {"title": "T"}
+    window._save()
+    assert read_config(member)[KEY] == {"title": "T"}
+
+    ## The first edit to the section saves it with the rest, in its place.
+    tab.title.setText("T2")
+    assert is_dirty(window)
+    window._save()
+    saved = read_config(member)[KEY]
+    assert saved == {"title": "T2", "experimenter": "ada", **FLY}
+    assert list(saved) == ["title", "experimenter", "organism"]
+    assert not is_dirty(window)
+
+
+def test_a_config_with_no_section_and_a_new_recording_start_with_the_handle(
+        tmp_path, open_for, dialogs):
+    plain = recording(tmp_path / "Plain")
+    window = open_for(plain, "ada")
+    assert window._about_tab.experimenter.text() == "ada"
+    assert KEY not in window._dump_config() and not is_dirty(window)
+    window._save()
+    assert KEY not in read_config(plain)
+
+    folder = recording(tmp_path / "20261128_valence_rep1")
+    (folder / "tracking_config.yaml").unlink()               # a recording, no config yet
+    window = open_for(folder, "ada")
+    tab = window._about_tab
+    assert tab.experimenter.text() == "ada"
+    tab.title.setText("Light preference, replicate 1")
+    window._save()
+    assert not dialogs["warning"] and not dialogs["critical"]
+    assert read_config(folder)[KEY] == {
+        "title": "Light preference, replicate 1", "experimenter": "ada", **FLY}
+
+
+def test_an_experimenter_the_file_names_is_never_replaced_by_the_person(
+        tmp_path, open_for):
+    member = recording(tmp_path / "M1", about=full_about())  # names atester
+    window = open_for(member, "ada")
+    tab = window._about_tab
+
+    assert tab.experimenter.text() == "atester"
+    assert not is_dirty(window)
+    tab.title.setText("Another title")
+    window._save()
+    assert read_config(member)[KEY] == {**FULL, "title": "Another title"}
+
+
+def test_an_experimenter_emptied_by_the_person_is_not_saved(tmp_path, open_for):
+    member = recording(tmp_path / "M1", about={"title": "T"})
+    window = open_for(member, "ada")
+    tab = window._about_tab
+
+    tab.experimenter.clear()
+    tab.title.setText("T2")
+    assert window._dump_config()[KEY] == {"title": "T2", **FLY}
+
+
+def test_opened_for_nobody_a_recording_that_names_no_experimenter_names_none(
+        tmp_path, open_editor):
+    member = recording(tmp_path / "M1", about={"title": "T"})
+    window = open_editor(member)
+    tab = window._about_tab
+
+    assert window.person is None and tab.person is None
+    assert tab.experimenter.text() == ""
+    tab.title.setText("T2")
+    assert window._dump_config()[KEY] == {"title": "T2", **FLY}
+
+
+def test_a_section_that_is_not_a_mapping_is_kept_though_the_handle_fills_the_box(
+        tmp_path, open_for):
+    member = recording(tmp_path / "M1", about="just some text")
+    window = open_for(member, "ada")
+    tab = window._about_tab
+
+    assert tab.experimenter.text() == "ada"
+    assert not is_dirty(window)
+    window._save()
+    assert read_config(member)[KEY] == "just some text"
+    tab.title.setText("A title")
+    assert window._dump_config()[KEY] == {"title": "A title", "experimenter": "ada", **FLY}
+
+
+def test_the_window_keeps_the_person_for_the_next_recording_it_opens(
+        tmp_path, open_for):
+    first = recording(tmp_path / "First", about={"experimenter": "atester"})
+    second = recording(tmp_path / "Second")
+    window = open_for(first, "ada")
+    tab = window._about_tab
+    assert tab.experimenter.text() == "atester"
+
+    window._load_path(second / "tracking_config.yaml")
+    assert window.person == "ada"
+    assert tab.experimenter.text() == "ada"
+    assert KEY not in window._dump_config() and not is_dirty(window)
+
+
+def test_starting_from_another_recording_treats_the_handle_as_stated_here(
+        tmp_path, open_for):
+    """*Start from another recording…* is unchanged. The handle is in the form,
+    so it is what this recording says: an earlier recording that names an
+    experimenter replaces it, as it replaces any shared field stated here, and
+    one that names none leaves it. Emptied, it comes back when the form is
+    filled again, as the organism's default does."""
+    earlier = recording(tmp_path / "Rep1", about=full_about())   # names atester
+    silent = recording(tmp_path / "Rep0", about={"series": "theirs"})
+    member = recording(tmp_path / "Rep2", about={"title": "Replicate 2"})
+
+    window = open_for(member, "ada")
+    tab = window._about_tab
+    assert tab.start_from_file(earlier / "tracking_config.yaml")
+    assert tab.experimenter.text() == "atester"
+    assert window._dump_config()[KEY]["experimenter"] == "atester"
+
+    window = open_for(member, "ada")
+    tab = window._about_tab
+    assert tab.start_from_file(silent / "tracking_config.yaml")
+    assert tab.experimenter.text() == "ada"
+    assert window._dump_config()[KEY] == {
+        "title": "Replicate 2", "experimenter": "ada", "series": "theirs", **FLY}
+
+    window = open_for(member, "ada")
+    tab = window._about_tab
+    tab.experimenter.clear()
+    tab.organism.clear()
+    assert tab.start_from_file(silent / "tracking_config.yaml")
+    assert tab.experimenter.text() == "ada"
+    assert tab.organism.text() == FLY["organism"]
+
+
 # ---------------------------------------------------------------------------
 # A5: the file changed on disk while the editor had it open
 # ---------------------------------------------------------------------------

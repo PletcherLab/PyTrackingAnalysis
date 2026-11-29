@@ -1,5 +1,8 @@
 """Config Editor — the standalone editor for ``tracking_config.yaml``.
 
+``pytrack-config [folder | tracking_config.yaml] [--person HANDLE]`` (or
+``python -m pytrackinganalysis config``).
+
 Wraps the form-based tab widgets (:mod:`._config_tabs`) in a pyflic-style
 chrome: :class:`TopBar` with Open/Save/Save-As and a theme toggle, a path
 bar with an amber dirty indicator, and a four-tab :class:`QTabWidget` hosted
@@ -11,6 +14,13 @@ recording is, which no analysis reads (ADR-0019).  It is also why
 ``pytrack-config <folder>`` is where a recording is described before any
 Project exists: the editor opens on a folder with no config yet and writes
 one, without loading the recording or creating anything else in the folder.
+
+**Opened for a person** (the Lab Hub's Current Person, handed over as
+``--person`` or ``LABHUB_PERSON``: :mod:`pytrackinganalysis.handover`), the
+window's title names them and keeps them while it is open, and a recording
+whose ``about:`` names no experimenter starts with their handle in
+Experimenter, as the organism starts with its default
+(:meth:`AboutTab.starting_values`). Opened for nobody, it is as it always was.
 """
 
 from __future__ import annotations
@@ -46,6 +56,7 @@ from .. import config_validation
 from .. import layout
 from .. import experiment_types as _et
 from .. import project as project_mod
+from ..handover import take_person, titled
 from ..io_utils import atomic_write_text
 from ..help import HelpButton, make_topbar_help_button
 from ..ui import (
@@ -62,12 +73,22 @@ from ..ui import (
 from ..ui import settings as ui_settings
 from ._config_tabs import AboutTab, CountingRegionsTab, GlobalTab, TrackingRegionsTab
 
+#: The window's title with no file open, and the title the Lab Hub's App
+#: Manifest gives it (``labapp.toml``, ``[windows.config]``).
+WINDOW_TITLE = f"{APP_NAME} — Config Editor"
+
 
 class ConfigEditorWindow(QMainWindow):
     """Main window for the Config Editor app."""
 
-    def __init__(self, initial_path: str | None = None) -> None:
+    def __init__(self, initial_path: str | None = None,
+                 person: str | None = None) -> None:
         super().__init__()
+        #: Whom the window was opened for, a lab handle such as ``scott``, or
+        #: ``None`` (pytrackinganalysis.handover). Fixed for as long as the
+        #: window is open: it is in the title and is the Experimenter of a
+        #: recording that names none.
+        self.person: str | None = person
         ## 25% narrower than it was (1200): the widest thing in it is the
         ## regions table, and the Parameter-override fields that used to
         ## stretch to fill the rest are now two narrow columns.
@@ -92,6 +113,10 @@ class ConfigEditorWindow(QMainWindow):
         self._file_as_read: dict[str, Optional[str]] = {}
 
         self._build_ui()
+        if person:
+            ## Whose window it is, from the start: the config named below may
+            ## be one the window cannot open, and then nothing else titles it.
+            self._set_title(None)
 
         # Resolve initial path: explicit arg, cwd, or package default.
         if initial_path:
@@ -230,7 +255,7 @@ class ConfigEditorWindow(QMainWindow):
         self._global_tab = GlobalTab()
         self._tracking_tab = TrackingRegionsTab(self._global_tab)
         self._counting_tab = CountingRegionsTab()
-        self._about_tab = AboutTab(self._global_tab)
+        self._about_tab = AboutTab(self._global_tab, person=self.person)
         self._tabs.addTab(self._global_tab, "Global")
         self._tabs.addTab(self._tracking_tab, "Tracking regions")
         self._tabs.addTab(self._counting_tab, "Counting regions")
@@ -737,12 +762,15 @@ class ConfigEditorWindow(QMainWindow):
         self._dirty_label.setText("●  unsaved changes" if dirty else "")
 
     def _set_title(self, path: Path | None) -> None:
+        """Title the window: its name, the person it was opened for, and the
+        file open, as ``pyTrack — Config Editor · scott — tracking_config.yaml``."""
+        name = titled(WINDOW_TITLE, self.person)
         if path is None:
-            self.setWindowTitle(f"{APP_NAME} — Config Editor")
+            self.setWindowTitle(name)
             self._path_label.setText("No file loaded")
             self._path_label.setToolTip("")
         else:
-            self.setWindowTitle(f"{APP_NAME} — Config Editor — {path.name}")
+            self.setWindowTitle(f"{name} — {path.name}")
             self._path_label.setText(path.name)
             self._path_label.setToolTip(str(path))
 
@@ -869,6 +897,11 @@ class ConfigEditorWindow(QMainWindow):
 # ---------------------------------------------------------------------------
 
 def main() -> int:
+    """``pytrack-config [folder | tracking_config.yaml] [--person HANDLE]``:
+    with no folder or file, the current folder's config.  The person is
+    ``--person HANDLE`` or ``--person=HANDLE``, before or after the folder,
+    else ``LABHUB_PERSON`` (:func:`pytrackinganalysis.handover.take_person`);
+    with neither, the window is opened for nobody, as it always was."""
     set_windows_app_id()
     app = QApplication.instance() or QApplication(sys.argv)
     app.setDesktopFileName("pytrack-config")
@@ -876,8 +909,9 @@ def main() -> int:
     mode = ui_settings.get("theme", "auto")
     apply_theme(app, mode=mode)
 
-    initial = sys.argv[1] if len(sys.argv) > 1 else None
-    win = ConfigEditorWindow(initial_path=initial)
+    person, rest = take_person(sys.argv[1:])
+    initial = rest[0] if rest else None
+    win = ConfigEditorWindow(initial_path=initial, person=person)
     win.show()
     return app.exec()
 

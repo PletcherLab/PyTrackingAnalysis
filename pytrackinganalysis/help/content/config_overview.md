@@ -82,6 +82,8 @@ The fields are the ones above. Under them, each design factor has a **Kind** and
 
 **Start from another recording...** asks for another recording's `tracking_config.yaml` and fills in what replicates share: experimenter, series, organism, sex, age at start, protocol, and the kinds and meanings of the factors and levels this config declares. Your title, purpose and notes are left as they are. Nothing is saved until you save.
 
+**Opened for a person.** The lab's Lab Hub opens the Config Editor for whoever is using it, by their lab handle: `pytrack-config <folder> --person scott`, the option before or after the folder, or else the environment variable `LABHUB_PERSON`. The title then says whose window it is (*pyTrack — Config Editor · scott*) for as long as it is open. A recording whose About names no experimenter starts with that handle in **Experimenter**, as one that names no organism starts with *Drosophila melanogaster*: saved with the first edit to the section; empty the box to name none. An experimenter the file already names is kept, and **Start from another recording...** replaces the handle only with an experimenter the other recording names. Opened without a person, the editor is as it always was.
+
 A section the tab writes is in the order above, `run` first when there is one, with any key it does not know last. A section you did not edit keeps the values and the order the file had, so opening a config never makes it look changed.
 
 ### If the file changed on disk
