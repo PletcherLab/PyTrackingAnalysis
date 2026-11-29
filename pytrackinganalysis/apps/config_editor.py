@@ -148,7 +148,9 @@ class ConfigEditorWindow(QMainWindow):
             self._current_path = candidate
             self._remember_as_read(candidate, None)
             self._about_tab.set_location(candidate)
-            self._tracking_tab.set_removals_location(replicate)
+            ## Its recording is there already, so From data is offered from
+            ## the start: the Lab Hub's wizard opens the editor this way.
+            self._set_replicate(replicate)
             self._set_title(candidate)
             return
 

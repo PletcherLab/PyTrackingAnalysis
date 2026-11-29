@@ -205,6 +205,24 @@ def test_an_empty_plate_is_filled_from_the_recording_on_open(qapp, tmp_path):
         window.close()
 
 
+def test_from_data_is_offered_on_a_folder_with_no_config_yet(qapp, tmp_path):
+    """The Lab Hub's wizard opens the editor on a recording's folder before it
+    has a config. The plate is in its workbook all the same, so From data is
+    offered there too; it used to appear only once the config was saved and
+    the window opened again."""
+    from pytrackinganalysis.apps.config_editor import ConfigEditorWindow
+
+    _experiment(tmp_path, ["T_0", "T_1", "T_2"], {}).unlink()
+    window = ConfigEditorWindow(str(tmp_path))
+    try:
+        tab = window._tracking_tab
+        assert tab.from_data_btn.isVisibleTo(tab)
+        assert tab.data_region_names() == ["T_0", "T_1", "T_2"]
+        assert not (tmp_path / "tracking_config.yaml").exists()
+    finally:
+        window.close()
+
+
 def test_filling_from_data_keeps_the_treatments_of_regions_it_keeps(qapp):
     from pytrackinganalysis.apps._config_tabs import GlobalTab, TrackingRegionsTab
 
