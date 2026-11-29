@@ -25,7 +25,7 @@ The summary line under the buttons describes what is loaded: the Project name, i
 
 Nothing on the **Experiments** or **Analysis** cards is enabled until a Project is open, because everything below inherits the design this card establishes.
 
-**Validate YAMLs**, at the bottom of the card, checks the open Project end to end: its `project.yaml` *and* every replicate's `tracking_config.yaml`, parse errors and semantic problems alike, each file reported separately with a count at the end. Results go to the Hub's log.
+**Validate YAMLs**, at the bottom of the card, checks the open Project end to end: its `project.yaml` *and* every replicate's `tracking_config.yaml`, parse errors and semantic problems alike, each file reported separately with a count at the end. For a replicate holding `tracking_member.yaml`, that is the recording's own config it names, checked once however many replicates name it. Results go to the Hub's log.
 
 ## Related topics
 

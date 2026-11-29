@@ -3001,9 +3001,13 @@ class HubWindow(QMainWindow):
     # ==================================================================
 
     def _config_path(self) -> Path | None:
-        """Canonical ``tracking_config.yaml`` of the experiment in hand: the
-        loaded one, else a selected standalone experiment directory. None at a
-        Project root, whose configs live one level down."""
+        """The config of the experiment in hand: the loaded one, else a
+        selected standalone experiment directory. That is its own
+        ``tracking_config.yaml``, or the recording's config its
+        ``tracking_member.yaml`` names (ADR-0020), whose scripts are its
+        scripts; never the pointer itself, when it cannot be followed. None
+        at a Project root, whose configs live one level down."""
+        from .. import layout as layout_mod
         from .. import project as prj
 
         directory = self._experiment_dir()
@@ -3012,6 +3016,9 @@ class HubWindow(QMainWindow):
                     self._project_dir):
                 return None
             directory = self._project_dir
+        named = layout_mod.config_location(directory)
+        if named.referenced and not named.problem:
+            return Path(named.path)
         return directory / _CANONICAL_CONFIG
 
     def _refresh_scripts(self) -> None:
@@ -3658,21 +3665,32 @@ class HubWindow(QMainWindow):
     def _yaml_validation_targets(self) -> list[Path]:
         """Every YAML worth checking for the current selection.
 
-        At a Project that is its ``project.yaml`` plus one
-        ``tracking_config.yaml`` per replicate — validating only the loaded
-        replicate left the rest of a Project unchecked, which is the case
-        where a design mismatch actually hides. Elsewhere it is the single
-        experiment config in hand.
+        At a Project that is its ``project.yaml`` plus the config each
+        replicate reads — validating only the loaded replicate left the rest
+        of a Project unchecked, which is the case where a design mismatch
+        actually hides. That is a replicate's own ``tracking_config.yaml``,
+        or the recording's config its ``tracking_member.yaml`` names
+        (ADR-0020), checked once however many replicates name it; a pointer
+        that cannot be followed is the Project's to report, and is. Elsewhere
+        it is the single experiment config in hand.
         """
+        from .. import layout as layout_mod
         from .. import project as prj
 
         root = self._project_root()
         if root is not None and prj.is_project_dir(root):
             targets = [Path(root) / prj.PROJECT_FILENAME]
+            seen: set[str] = set()
             for entry in sorted(Path(root).iterdir()):
-                config = entry / _CANONICAL_CONFIG
-                if entry.is_dir() and config.is_file():
-                    targets.append(config)
+                if not entry.is_dir():
+                    continue
+                named = layout_mod.config_location(entry)
+                if named.problem or not os.path.isfile(named.path):
+                    continue
+                key = os.path.normcase(os.path.realpath(named.path))
+                if key not in seen:
+                    seen.add(key)
+                    targets.append(Path(named.path))
             return targets
         path = self._config_path()
         return [path] if path is not None else []

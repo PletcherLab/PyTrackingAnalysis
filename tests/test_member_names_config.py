@@ -25,6 +25,7 @@ from test_experiment_integration import write_project
 from test_referenced_data import (
     ANALYSIS,
     ASSAY,
+    DUPLICATE,
     RUN1,
     RUN2,
     changed,
@@ -272,3 +273,63 @@ def test_the_config_editor_opened_on_a_member_opens_the_runs_config(store, monke
         assert not (broken / "tracking_config.yaml").exists()
     finally:
         window.close()
+
+
+# ---------------------------------------------------------------------------
+# The Hub asks the resolver too
+# ---------------------------------------------------------------------------
+
+
+class _Loaded:
+    """Stands in for an Experiment the Hub has loaded: the Hub routes
+    experiment-level actions by its directory."""
+
+    def __init__(self, directory):
+        from types import SimpleNamespace
+
+        self.project_directory = str(directory)
+        self.arena = SimpleNamespace(experiment_name=Path(directory).name)
+
+
+def test_validate_yamls_checks_the_config_each_member_reads(store):
+    """An analysis the catalogue made holds members with no config of their
+    own. Validate YAMLs used to check its project.yaml alone at the root,
+    and on a loaded member a tracking_config.yaml that is not there."""
+    from PyQt6.QtWidgets import QApplication
+
+    from pytrackinganalysis.apps.hub import HubWindow
+
+    app = QApplication.instance() or QApplication([])  # kept, or it is collected
+    analysis = analysis_dir(store)
+    member = pointer(analysis / RUN1, RUN1)
+    pointer(analysis / RUN2, RUN2)
+    ## The same run named twice is one config to check (ADR-0020).
+    pointer(analysis / DUPLICATE, RUN1)
+    write_project(analysis / "Own")       # a Project may mix the two kinds
+    runs_before = snapshot(store / "runs")
+    hub = HubWindow(initial_project=str(analysis))
+    try:
+        app.processEvents()
+        assert [real(path) for path in hub._yaml_validation_targets()] == [
+            real(analysis / "project.yaml"),
+            real(analysis / "Own" / "tracking_config.yaml"),
+            real(run_dir(store, RUN1) / "tracking_config.yaml"),
+            real(run_dir(store, RUN2) / "tracking_config.yaml"),
+        ]
+
+        hub._validate_yaml()
+        app.processEvents()
+        output = hub._log.toPlainText()
+        assert "4 file(s) checked" in output
+        for run in (RUN1, RUN2):
+            assert f"{run_dir(store, run) / 'tracking_config.yaml'} is valid" in output
+
+        ## A loaded member's scripts are those of the config it reads.
+        hub._exp = _Loaded(member)
+        assert real(hub._config_path()) == real(
+            run_dir(store, RUN1) / "tracking_config.yaml")
+    finally:
+        hub._exp = None
+        hub.close()
+        app.processEvents()
+    assert changed(runs_before, snapshot(store / "runs")) == set()
