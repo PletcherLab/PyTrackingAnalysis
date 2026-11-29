@@ -316,8 +316,7 @@ class Experiment:
             ## referenced recording is only ever read (ADR-0018).
             self.arena.write_refusal = (
                 f"This replicate reads its recording from "
-                f"{layout.DATA_FOLDER_KEY}: {self.data_location.written} "
-                f"({self.data_location.path}), and nothing is ever written "
+                f"{self.data_location.describe()}, and nothing is ever written "
                 "there. Save the returned table yourself, or use "
                 "run_analysis(), which writes into analysis/.")
 
@@ -572,10 +571,14 @@ class Experiment:
     def _data_path_text(self) -> str:
         """The data path as summaries print it: for a replicate that names
         its data folder, the resolved path and the key as written, so a
-        reader can see where the recording came from (ADR-0018)."""
+        reader can see where the recording came from (ADR-0018); for one
+        reading its recording's config, the config its
+        ``tracking_member.yaml`` names too (ADR-0020)."""
         reference = self._reference()
         if reference is None:
             return self.data_path
+        if reference.via is not None:
+            return reference.describe()
         return f"{self.data_path} ({layout.DATA_FOLDER_KEY}: {reference.written})"
 
     def _load_config(self) -> dict:

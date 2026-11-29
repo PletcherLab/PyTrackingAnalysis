@@ -528,9 +528,9 @@ def repair_export(target, *, backup_dir=None, out_dir=None, dry_run: bool = Fals
     referenced = _referenced_location(Path(target)) if Path(target).is_dir() else None
     if referenced is not None and out_dir is None and not dry_run:
         raise ValueError(
-            f"{target} reads its recording from data_folder: "
-            f"{referenced.written} ({referenced.path}), and clock repair never "
-            "rewrites a referenced recording in place — nothing was changed. "
+            f"{target} reads its recording from {referenced.describe()}, and "
+            "clock repair never rewrites a referenced recording in place — "
+            "nothing was changed. "
             "Write a repaired copy elsewhere and point data_folder: at it:\n"
             + OUT_OF_PLACE_HINT.replace("<experiment directory>", str(target)))
     data_dir = resolve_data_dir(target)

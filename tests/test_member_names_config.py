@@ -333,3 +333,27 @@ def test_validate_yamls_checks_the_config_each_member_reads(store):
         hub.close()
         app.processEvents()
     assert changed(runs_before, snapshot(store / "runs")) == set()
+
+
+def test_where_a_members_recording_is_read_from_is_said_in_full(store):
+    """A member names no data_folder: of its own, so the summary, the report's
+    cover and the export refusal used to say "data_folder: None"."""
+    from pytrackinganalysis import clock_repair
+
+    member = pointer(analysis_dir(store) / RUN1, RUN1)
+    exp = Experiment(str(member))
+
+    said = exp._data_path_text()
+    assert "None" not in said
+    assert layout.MEMBER_FILENAME in said and config_ref(RUN1) in said
+    assert "None" not in str(exp) and "None" not in exp.arena.write_refusal
+    with pytest.raises(ValueError) as refused:
+        clock_repair.repair_export(member)
+    assert "None" not in str(refused.value)
+    assert config_ref(RUN1) in str(refused.value)
+
+    ## A member naming its data says both.
+    named = pointer(analysis_dir(store, name="A-20261105-test-03") / RUN1, RUN1,
+                    data_folder=f"../../../../../runs/{ASSAY}/2026/{RUN1}/data")
+    said = Experiment(str(named))._data_path_text()
+    assert "None" not in said and "data_folder:" in said and config_ref(RUN1) in said
