@@ -874,7 +874,7 @@ def test_hub_project_dir_has_no_tracking_config_of_its_own(qapp, tmp_path):
     # must not invent one. The Project card edits project.yaml instead.
     assert win._config_path() is None
     assert win._btn_edit_cfg.isEnabled()
-    assert win._btn_edit_cfg.text().startswith("Edit")
+    assert win._btn_edit_cfg.text().startswith("Project design")
 
     # The config-less folders are listed (discovery would hide them) and the
     # summary says how to fix them.

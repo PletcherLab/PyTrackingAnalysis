@@ -54,7 +54,7 @@ There are two routes into the same editor:
 - **Experiment scripts** — open the experiment's `tracking_config.yaml` in
   the Config Editor (`pytrack-config` directly, or **Experiment configs…** in
   the Hub's Project panel → **Experiments** card), then click the **scripts
-  icon** in its top bar.  (The Hub's **Edit config…** button is the *Project*
+  icon** in its top bar.  (The Hub's **Project design…** button is the *Project*
   editor — it opens `project.yaml`, not a replicate's config.)
 - **Project scripts** — click **Edit scripts…** in the Hub's Project panel →
   **Analysis** card.  The editor opens on `project.yaml` with a **level

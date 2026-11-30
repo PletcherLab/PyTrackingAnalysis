@@ -481,7 +481,7 @@ class HubWindow(QMainWindow):
         # project.yaml is fixed in the Project directory — Edit when present,
         # Create (writes a default) when missing; both open the Project editor.
         # QC viewer is experiment-level and lives on the Experiment tile.
-        self._btn_edit_cfg = ActionButton("Edit config…", Category.NEUTRAL,
+        self._btn_edit_cfg = ActionButton("Project design…", Category.NEUTRAL,
                                           icon_name="config")
         self._btn_edit_cfg.setEnabled(False)
         self._btn_edit_cfg.clicked.connect(self._edit_or_create_project_config)
@@ -2947,11 +2947,11 @@ class HubWindow(QMainWindow):
         root = self._project_config_root()
         if root is None:
             self._btn_edit_cfg.setEnabled(False)
-            self._btn_edit_cfg.setText("Edit config…")
+            self._btn_edit_cfg.setText("Project design…")
             return
         self._btn_edit_cfg.setEnabled(True)
         if prj.is_project_dir(root):
-            self._btn_edit_cfg.setText("Edit config…")
+            self._btn_edit_cfg.setText("Project design…")
             self._btn_edit_cfg.setToolTip(
                 "Open the Project editor on this directory's project.yaml.")
         else:
@@ -4501,7 +4501,7 @@ class ProjectInfoDialog(QDialog):
                 self, self.windowTitle(),
                 f"'{name}' already has a {self._prj.PROJECT_FILENAME} — it is "
                 "a Project already.\n\nUse Open Project to work in it, or "
-                "Edit config… to change its design.")
+                "Project design… to change its design.")
             return None
         ## A project.yaml written beside a tracking_config.yaml makes a
         ## Project whose only experiment is its own root — zero replicates and

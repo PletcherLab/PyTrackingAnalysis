@@ -34,7 +34,7 @@ experiment_scripts: []
 - A **Custom** design (no Experiment Type) also names its **`tracking_type`**, because no type fixes one; **Create project** infers it from the first replicate. A Custom design without one takes the replicates' tracking type, and they must all agree on it.
 - **`scripts`** and **`experiment_scripts`** hold the two script levels - see **Scripts sections** below.
 
-Advanced hand-edited keys placed under `design.global` are enforced too. Use that deliberately: if you put a key there, every replicate must resolve to the same value. **Edit config...** keeps every key it does not show, in `design:` and in `design.global`.
+Advanced hand-edited keys placed under `design.global` are enforced too. Use that deliberately: if you put a key there, every replicate must resolve to the same value. **Project design...** keeps every key it does not show, in `design:` and in `design.global`.
 
 ## Scripts sections
 
@@ -68,7 +68,7 @@ Hard failures include:
 - different factor levels
 - counting-region names out of order
 - any enforced `design.global` key resolving to a different value
-- different Directional Hypotheses (`hypotheses`) - compared as predictions, so `WT > Mutant` matches `Mutant < WT`, and a replicate predicting what the design does not is refused too. When **Edit config...** changes a Project's predictions, it offers to write them into every replicate.
+- different Directional Hypotheses (`hypotheses`) - compared as predictions, so `WT > Mutant` matches `Mutant < WT`, and a replicate predicting what the design does not is refused too. When **Project design...** changes a Project's predictions, it offers to write them into every replicate.
 
 Region assignments, aliases, fly counts, and rigs may differ unless you explicitly enforce them in `design.global`.
 

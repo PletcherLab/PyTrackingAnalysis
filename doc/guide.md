@@ -1131,7 +1131,7 @@ The panels:
     design); **Initialize existing directory…** for a directory that exists but
     has no `project.yaml` (it keeps its name, its subdirectories become the
     replicates, and the design is inferred from the first one that has a
-    config).  **Edit config…** reopens the Project editor on the loaded
+    config).  **Project design…** reopens the Project editor on the loaded
     `project.yaml`, and reads **Create config…** when the selected folder is not
     a Project yet; pointing the Hub at a folder that is *itself* an experiment
     makes it offer the **parent** instead, so the experiment becomes a

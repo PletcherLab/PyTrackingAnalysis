@@ -59,7 +59,7 @@ global:
 - A phase that does not exist at the current cutoffs is a design error. Change `facet_cutoffs` and the default phase names go away, so update `phases`.
 - A result in the opposite direction keeps its large one-sided p. It is not re-run two-sided.
 
-Declare predictions in the Config Editor (**Directional Hypotheses**) or, for a Project, in **Edit config...** (**Predictions**). They are part of the shared design, so every replicate must carry the same ones. When you change them in a Project that already has replicates, the dialog offers to write them into each replicate for you.
+Declare predictions in the Config Editor (**Directional Hypotheses**) or, for a Project, in **Project design...** (**Predictions**). They are part of the shared design, so every replicate must carry the same ones. When you change them in a Project that already has replicates, the dialog offers to write them into each replicate for you.
 
 ## Reading the output
 

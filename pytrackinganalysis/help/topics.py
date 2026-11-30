@@ -36,7 +36,7 @@ TOPICS: tuple[HelpTopic, ...] = (
     HelpTopic(
         "project_create",
         "Creating and opening a Project",
-        "The Create/Load card: Open, Create, Initialize existing, and Edit config.",
+        "The Create/Load card: Open, Create, Initialize existing, and Project design.",
         "project_create.md",
     ),
     HelpTopic(

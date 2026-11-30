@@ -49,7 +49,7 @@ global:                      # design: → global: in project.yaml
 **Where to enter it**
 
 - **One experiment:** Config Editor → Global tab → **Directional Hypotheses**. Add a row with the prediction, and the phases or blank.
-- **A Project:** Project tile → **Edit config…** → **Predictions**. Predictions are part of the shared design, so every replicate must carry the same ones. When you change them, the dialog offers to write them into each replicate for you.
+- **A Project:** Project tile → **Project design…** → **Predictions**. Predictions are part of the shared design, so every replicate must carry the same ones. When you change them, the dialog offers to write them into each replicate for you.
 
 **Rules**
 

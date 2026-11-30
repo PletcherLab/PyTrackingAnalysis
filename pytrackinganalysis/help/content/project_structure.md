@@ -81,7 +81,7 @@ MyBatch/
 
 The Hub's **Project** panel has three cards:
 
-- **Create/Load** opens or makes the Project and describes the loaded one: **Open Project**, **Create project...**, **Initialize existing directory...**, and **Edit config...**, with **Validate YAMLs** below them checking the `project.yaml` and every replicate config in one pass. Its **?** opens **Creating and opening a Project**, which says which of the four ways in to use when.
+- **Create/Load** opens or makes the Project and describes the loaded one: **Open Project**, **Create project...**, **Initialize existing directory...**, and **Project design...**, with **Validate YAMLs** below them checking the `project.yaml` and every replicate config in one pass. Its **?** opens **Creating and opening a Project**, which says which of the four ways in to use when.
 - **Experiments** shows the replicate table plus **Create experiment...** (a replicate that does not exist yet), **Initialize existing directory...** (one whose folder exists but has no `tracking_config.yaml`) and **Experiment configs...** (create or edit the configs in bulk). All three inherit the design from `project.yaml`, so they wait for a Project. Its **?** opens **Creating experiments**, which also covers the choice offered right after a replicate is created — edit the scaffold, or replace it with a config copied from an experiment that already works.
 - **Analysis** holds the Project actions over every replicate: **Create report** or **Update report**, **Plot editor...**, **AI narrative...**, **View reports**, **Removed regions...**, and the Project script runner at the bottom.
 

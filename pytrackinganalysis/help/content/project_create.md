@@ -9,7 +9,7 @@ A **Project** is a directory with a `project.yaml`. That file is the authority f
 - **Open Project** - the directory exists *and* already has a `project.yaml`. Picking the directory that is already open re-reads it from disk, so replicates added or analyzed outside the Hub show up. There is no separate Reload button; the picker is the reload.
 - **Create project...** - nothing exists yet. You choose where it goes, name it, and fill in the design; the directory is created for you and `project.yaml` is written into it.
 - **Initialize existing directory...** - the directory exists (usually with replicate subdirectories already in it) but has no `project.yaml`. It keeps its own name, its subdirectories become the replicates, and the design shown in the dialog is inferred from the first subdirectory that already has a `tracking_config.yaml`. This is the path for a study you started before Projects existed.
-- **Edit config...** - reopens the Project editor on the `project.yaml` of the Project that is currently loaded. Disabled until one is. If the file is missing, this button creates a default one and opens it.
+- **Project design...** - reopens the Project editor on the `project.yaml` of the Project that is currently loaded. Disabled until one is. If the file is missing, this button creates a default one and opens it.
 
 ## Validate YAMLs
 

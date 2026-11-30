@@ -214,10 +214,10 @@ Labels the Wizards quote from pyTrack's windows: **About**, **Add factor**, **Cr
 report**, **Create/Load**, **Design**, **Directory**, **Edit config…**, **Experiment
 configs…**, **Experiment type**, **Experimental design factors**, **Experimenter**,
 **Experiments**, **From data**, **Generate N regions**, **Global**, **Initialize existing
-directory…**, **OK**, **Project**, **Purpose**, **Reason**, **Removed**, **Save**,
-**Series**, **Shared design (enforced on every replicate)**, **Start from another
-recording…**, **Title**, **Tracking regions**, **Tracking rig**, **Tracking type**,
-**Valence Experiment**, **Validate YAMLs**.
+directory…**, **OK**, **Project**, **Project design…**, **Purpose**, **Reason**,
+**Removed**, **Save**, **Series**, **Shared design (enforced on every replicate)**,
+**Start from another recording…**, **Title**, **Tracking regions**, **Tracking rig**,
+**Tracking type**, **Valence Experiment**, **Validate YAMLs**.
 
 ### The data contract with LabData
 

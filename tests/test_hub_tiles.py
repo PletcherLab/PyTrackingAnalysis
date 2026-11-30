@@ -1371,7 +1371,7 @@ def test_create_load_offers_the_three_ways_into_a_project(hub):
     labels = [grid.itemAt(i).widget().text() for i in range(grid.count())]
     assert labels == [
         "Open Project", "Create project…",
-        "Initialize existing directory…", "Edit config…",
+        "Initialize existing directory…", "Project design…",
         # Not a fifth way in — the check over the Project that is open, on
         # its own full-width row.
         "Validate YAMLs",
@@ -1624,8 +1624,8 @@ def test_project_card_edits_project_yaml_not_tracking_configs(
     assert prj.is_project_dir(tmp_path)
     assert opened == [str(tmp_path.resolve())]
 
-    # Already a Project → Edit config opens the same editor, no rewrite needed.
-    assert hub._btn_edit_cfg.text().startswith("Edit")
+    # Already a Project → Project design… opens the same editor, no rewrite needed.
+    assert hub._btn_edit_cfg.text().startswith("Project design")
     opened.clear()
     before = (tmp_path / "project.yaml").read_text(encoding="utf-8")
     hub._btn_edit_cfg.click()
