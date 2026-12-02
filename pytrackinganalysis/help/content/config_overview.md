@@ -62,7 +62,7 @@ Every field is optional, and so is the section:
 - `purpose` - one or two sentences: what was varied, in which flies, and what was measured.
 - `experimenter` - who ran it, as you write it.
 - `series` - a name shared by replicate recordings of the same question.
-- `organism`, `sex` (a list, such as `[female, male]`), `age_at_start` - the flies.
+- `organism`, `sex` (one of `female`, `male` or `mixed`, saved as a list of that one word, such as `[female]`), `age_at_start` - the flies.
 - `protocol` - its `name`, `version` and `link`.
 - `notes` - free text.
 - `factors` - for each design factor a `kind`, one of `genotype`, `treatment`, `diet`, `condition`, `sex`, `other`; and for each level a few words on what it is: the cross, the dose, the diet.
@@ -78,13 +78,17 @@ What the section is, and is not:
 
 ### The About tab
 
-The fields are the ones above. Under them, each design factor has a **Kind** and each declared level a row for **What it means**. The rows follow the factors on the Global tab, and what you typed is kept while the factors change. Rename a level there and its row here goes, and its meaning is no longer written; the other rows stay, and renamed back it is as it was. A level the file describes but the design does not declare has no row: it is kept, and saving notes that it is undeclared.
+The fields are the ones above, in three cards: **About this recording**, **The flies** and **Protocol and notes**. **Sex** is one of **female**, **male** or **mixed**; click the chosen one again to clear it. A file that lists more than one sex, or whose design has a factor of kind `sex`, reads as **mixed**.
 
 **Start from another recording...** asks for another recording's `tracking_config.yaml` and fills in what replicates share: experimenter, series, organism, sex, age at start, protocol, and the kinds and meanings of the factors and levels this config declares. Your title, purpose and notes are left as they are. Nothing is saved until you save.
 
 **Opened for a person.** The lab's Lab Hub opens the Config Editor for whoever is using it, by their lab handle: `pytrack-config <folder> --person scott`, the option before or after the folder, or else the environment variable `LABHUB_PERSON`. The title then says whose window it is (*pyTrack — Config Editor · scott*) for as long as it is open. A recording whose About names no experimenter starts with that handle in **Experimenter**, as one that names no organism starts with *Drosophila melanogaster*: saved with the first edit to the section; empty the box to name none. An experimenter the file already names is kept, and **Start from another recording...** replaces the handle only with an experimenter the other recording names. Opened without a person, the editor is as it always was.
 
 A section the tab writes is in the order above, `run` first when there is one, with any key it does not know last. A section you did not edit keeps the values and the order the file had, so opening a config never makes it look changed.
+
+### The Design tab
+
+The **Experiment** card holds the **Experiment type**, **Tracking type** and **Tracking rig**. **Design factors** is one table of **Factor**, **Kind** and **Levels**, with **Add factor**, **Remove**, **Move up** and **Move down**. Under it, **What each level means** has a row for each declared level, with a **What it means** cell to type in. What you typed is kept while the factors change. Rename a level and its row goes, and its meaning is no longer written; the other rows stay, and renamed back it is as it was. A level the file describes but the design does not declare has no row: it is kept, and saving notes that it is undeclared.
 
 ### If the file changed on disk
 

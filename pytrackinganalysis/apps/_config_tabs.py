@@ -17,7 +17,7 @@ from collections.abc import Mapping
 from pathlib import Path
 
 import yaml
-from PyQt6.QtCore import Qt, pyqtSignal
+from PyQt6.QtCore import QEvent, QObject, Qt, pyqtSignal
 from PyQt6.QtGui import QFont
 from PyQt6.QtWidgets import (
     QAbstractItemView,
@@ -32,6 +32,7 @@ from PyQt6.QtWidgets import (
     QLineEdit,
     QPlainTextEdit,
     QPushButton,
+    QRadioButton,
     QScrollArea,
     QSizePolicy,
     QSpinBox,
@@ -46,6 +47,7 @@ from .. import about as about_mod
 from .. import experiment_types as _et
 from .. import removals
 from ..help import HelpButton
+from ..ui import ActionButton, Card, Category
 from ._hypotheses import HypothesesEditor
 
 
@@ -198,6 +200,67 @@ def _style_label_combo(combo: QComboBox) -> None:
     le.setFocusPolicy(Qt.FocusPolicy.NoFocus)
 
 
+def _set_kind(combo: QComboBox, kind: str) -> None:
+    """Choose *kind* in a Kind dropdown (kept as the file has it when it is
+    not one of the offered kinds), without firing its signals."""
+    combo.blockSignals(True)
+    if kind and combo.findData(kind) < 0:
+        combo.addItem(kind, kind)
+    combo.setCurrentIndex(max(combo.findData(kind), 0))
+    combo.blockSignals(False)
+
+
+def _kind_combo(kind: str) -> QComboBox:
+    combo = _NoScrollComboBox()
+    combo.addItem("", "")
+    for value in about_mod.FACTOR_KINDS:
+        combo.addItem(value, value)
+    _set_kind(combo, kind)
+    combo.setToolTip("What kind of variable this factor is "
+                     "(about.factors.<factor>.kind)")
+    return combo
+
+
+def fit_rows(table: QTableWidget, min_row: int = 0) -> None:
+    """Size *table* to its rows, so the page scrolls rather than the table. A
+    row is at least *min_row* pixels tall. (After pyEggAnalysis
+    ``apps/config_tabs.py`` ``fit_rows``.)"""
+    table.resizeRowsToContents()
+    for r in range(table.rowCount()):
+        if table.rowHeight(r) < min_row:
+            table.setRowHeight(r, min_row)
+    rows = sum(table.rowHeight(r) for r in range(table.rowCount()))
+    spare = 0 if table.rowCount() else 24
+    table.setFixedHeight(table.horizontalHeader().sizeHint().height() + rows
+                         + spare + 2 * table.frameWidth())
+
+
+class ColumnShares(QObject):
+    """Keep *table*'s columns at fixed shares of its width, as pyflic's tables
+    do (after pyflic ``base/experiment_editor.py`` ``_ColumnShares``, through
+    pyEggAnalysis). A person may drag a column; the next resize shares them
+    out again."""
+
+    def __init__(self, table: QTableWidget, shares: tuple[float, ...]) -> None:
+        super().__init__(table)
+        self._table, self._shares = table, shares
+        header = table.horizontalHeader()
+        for column in range(len(shares)):
+            header.setSectionResizeMode(column, QHeaderView.ResizeMode.Interactive)
+        header.setStretchLastSection(True)
+        table.viewport().installEventFilter(self)
+
+    def eventFilter(self, watched, event) -> bool:
+        if event.type() == QEvent.Type.Resize:
+            self.apply()
+        return False
+
+    def apply(self) -> None:
+        width, total = self._table.viewport().width(), sum(self._shares)
+        for column, share in enumerate(self._shares[:-1]):
+            self._table.setColumnWidth(column, int(width * share / total))
+
+
 class GlobalTab(QWidget):
     # Emitted whenever the experimental-design factors change (name/levels
     # edited, row added/removed). Payload: {factor_name: [levels]}.
@@ -228,19 +291,15 @@ class GlobalTab(QWidget):
         # constrains the rig and fixes+hides the fields the type owns (ADR-0001).
         # The signal is connected at the end of __init__, after the widgets it
         # manipulates exist, so populating the combo here does not fire it early.
+        ## These widgets belong to this tab's logic but are laid out on the
+        ## Design tab (DesignTab), which puts them in its Experiment card.
         self.experiment_type = QComboBox()
         for _t in _et.available_experiment_types():
             self.experiment_type.addItem(_t.display_name, _t.name)
         _style_label_combo(self.experiment_type)
-        et_row = QHBoxLayout()
-        et_row.addWidget(QLabel("Experiment type:"))
-        et_row.addWidget(self.experiment_type, 1)
-        outer.addLayout(et_row)
         self._type_summary = QLabel("")
         self._type_summary.setWordWrap(True)
         self._type_summary.setStyleSheet("color: palette(mid); font-style: italic;")
-        outer.addWidget(self._type_summary)
-        outer.addSpacing(8)
 
         self.tracking_type = QComboBox()
         for label, value in TRACKING_TYPES:
@@ -255,15 +314,6 @@ class GlobalTab(QWidget):
         )
         _style_label_combo(self.tracking_rig)
 
-        # Type on the left, rig on the right, sharing one row.
-        type_rig_row = QHBoxLayout()
-        type_rig_row.addWidget(QLabel("Tracking type:"))
-        type_rig_row.addWidget(self.tracking_type, 1)
-        type_rig_row.addSpacing(24)
-        type_rig_row.addWidget(QLabel("Tracking rig:"))
-        type_rig_row.addWidget(self.tracking_rig, 1)
-        outer.addLayout(type_rig_row)
-
         # Where the recording is read from (ADR-0018). A top-level key, not a
         # global: one — the window writes it beside global:, never inside it.
         self.data_folder = QLineEdit()
@@ -276,28 +326,16 @@ class GlobalTab(QWidget):
         data_row.addWidget(self.data_folder, 1)
         outer.addLayout(data_row)
 
-        outer.addSpacing(12)
-        outer.addWidget(_section_label("Experimental design factors"))
-
-        self.factors_table = QTableWidget(0, 2)
-        self.factors_table.setHorizontalHeaderLabels(["Factor name", "Levels (comma-separated)"])
-        self.factors_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
-        self.factors_table.setMaximumHeight(160)
+        ## The design factors table is laid out on the Design tab; it is built
+        ## here because this tab owns the factors (get_factors, load, dump).
+        self.factors_table = QTableWidget(0, 3)
+        self.factors_table.setHorizontalHeaderLabels(
+            ["Factor", "Kind", "Levels (comma-separated)"])
         self.factors_table.itemChanged.connect(self._emit_factors_changed)
         m = self.factors_table.model()
+        m.rowsInserted.connect(self._ensure_kind_combos)
         m.rowsInserted.connect(self._emit_factors_changed)
         m.rowsRemoved.connect(self._emit_factors_changed)
-        outer.addWidget(self.factors_table)
-
-        btn_row = QHBoxLayout()
-        add_factor_btn = QPushButton("Add factor")
-        add_factor_btn.clicked.connect(self._add_factor_row)
-        rm_factor_btn = QPushButton("Remove selected")
-        rm_factor_btn.clicked.connect(self._remove_factor_row)
-        btn_row.addWidget(add_factor_btn)
-        btn_row.addWidget(rm_factor_btn)
-        btn_row.addStretch()
-        outer.addLayout(btn_row)
 
         outer.addSpacing(12)
         outer.addWidget(_section_label("Facet cutoffs (optional)"))
@@ -762,9 +800,43 @@ class GlobalTab(QWidget):
         # be fixed by the type, but the names always stay the user's to edit.
         self.facet_labels.setEnabled(bool(state))
 
+    def _ensure_kind_combos(self, *_args) -> None:
+        """Every row has a Kind dropdown, whoever inserted it."""
+        for r in range(self.factors_table.rowCount()):
+            if self.factors_table.cellWidget(r, 1) is None:
+                self.factors_table.setCellWidget(r, 1, _kind_combo(""))
+
     def _add_factor_row(self) -> None:
         r = self.factors_table.rowCount()
         self.factors_table.insertRow(r)
+
+    def _move_factor_row(self, step: int) -> None:
+        """Move the selected factor row up (-1) or down (+1). The rows swap
+        contents (name, kind, levels) and the selection follows."""
+        rows = sorted({idx.row() for idx in self.factors_table.selectedIndexes()})
+        table = self.factors_table
+        if len(rows) != 1:
+            return
+        a, b = rows[0], rows[0] + step
+        if not 0 <= b < table.rowCount():
+            return
+        self._ensure_kind_combos()
+        table.blockSignals(True)
+        try:
+            for column in (0, 2):
+                first, second = table.item(a, column), table.item(b, column)
+                one = first.text() if first else ""
+                two = second.text() if second else ""
+                table.setItem(a, column, QTableWidgetItem(two))
+                table.setItem(b, column, QTableWidgetItem(one))
+            ca, cb = table.cellWidget(a, 1), table.cellWidget(b, 1)
+            ka, kb = ca.currentData() or "", cb.currentData() or ""
+            _set_kind(ca, kb)
+            _set_kind(cb, ka)
+        finally:
+            table.blockSignals(False)
+        table.selectRow(b)
+        self._emit_factors_changed()
 
     def _remove_factor_row(self) -> None:
         rows = {idx.row() for idx in self.factors_table.selectedIndexes()}
@@ -776,7 +848,7 @@ class GlobalTab(QWidget):
         result: dict[str, list[str]] = {}
         for r in range(self.factors_table.rowCount()):
             name_item = self.factors_table.item(r, 0)
-            levels_item = self.factors_table.item(r, 1)
+            levels_item = self.factors_table.item(r, 2)
             name = name_item.text().strip() if name_item else ""
             if not name:
                 continue
@@ -824,7 +896,7 @@ class GlobalTab(QWidget):
             r = self.factors_table.rowCount()
             self.factors_table.insertRow(r)
             self.factors_table.setItem(r, 0, QTableWidgetItem(name))
-            self.factors_table.setItem(r, 1, QTableWidgetItem(", ".join(str(l) for l in levels)))
+            self.factors_table.setItem(r, 2, QTableWidgetItem(", ".join(str(l) for l in levels)))
 
         # Facets: read from the yaml unless the type fixes them (owns the key).
         # A type may still supply a default when the yaml has none (e.g. Valence).
@@ -1071,7 +1143,7 @@ class GlobalTab(QWidget):
         factors: dict[str, list[str]] = {}
         for r in range(self.factors_table.rowCount()):
             name_item = self.factors_table.item(r, 0)
-            levels_item = self.factors_table.item(r, 1)
+            levels_item = self.factors_table.item(r, 2)
             if name_item and name_item.text().strip():
                 levels = [
                     l.strip()
@@ -1224,7 +1296,7 @@ class TrackingRegionsTab(QWidget):
         info_row = QHBoxLayout()
         info = QLabel(
             "Each row is one tracking region (tube/well). "
-            "Pick a level for every experimental-design factor defined on the Global tab."
+            "Pick a level for every experimental-design factor defined on the Design tab."
         )
         info.setWordWrap(True)
         info_row.addWidget(info, 1)
@@ -1331,7 +1403,7 @@ class TrackingRegionsTab(QWidget):
                 header_item.setToolTip(tip)
 
     def _on_factors_changed(self, factors: dict[str, list[str]]) -> None:
-        """Rebuild columns + cells when the Global tab's factors change."""
+        """Rebuild columns + cells when the Design tab's factors change."""
         # Snapshot using the *old* factor list, then swap and re-render.
         snapshot = self._snapshot_rows()
         self._factors = factors
@@ -1674,7 +1746,7 @@ class TrackingRegionsTab(QWidget):
         return out, extras
 
     def load(self, config: dict) -> None:
-        # Re-sync factor columns from the current Global tab, in case load
+        # Re-sync factor columns from the current design, in case load
         # order put us ahead of factorsChanged.
         self._factors = self._global_tab.get_factors()
         self._apply_columns()
@@ -1842,13 +1914,21 @@ RUN_TOOLTIP = (
     "catalogue writes it; it is shown here and cannot be typed.")
 
 
-def _fit_rows(table: QTableWidget, least: int = 1) -> None:
-    """Make *table* exactly as tall as its rows (at least *least* of them),
-    so it never scrolls inside the page that already does."""
-    rows = sum(table.rowHeight(r) for r in range(table.rowCount()))
-    spare = max(least - table.rowCount(), 0) * table.verticalHeader().defaultSectionSize()
-    table.setFixedHeight(table.horizontalHeader().sizeHint().height()
-                         + rows + spare + 2 * table.frameWidth())
+#: Every row of the factors table and the meanings table is at least this tall
+#: (pixels), so the two tables match.
+ROW_HEIGHT = 34
+
+#: Sex is one of three, or none (labdata's rule, ``biology.sex``): ``mixed``
+#: is added to the shared module's choices (``about.SEX_CHOICES``), which
+#: keeps any word a file holds. ``[female, male]`` reads as mixed.
+MIXED_SEX = "mixed"
+SEX_OPTIONS: tuple[str, ...] = (*about_mod.SEX_CHOICES, MIXED_SEX)
+SEX_TOOLTIPS = {
+    "female": "Every fly in the recording is female.",
+    "male": "Every fly in the recording is male.",
+    MIXED_SEX: "More than one sex in this recording: a factor of kind sex says "
+               "which flies are which. Saved as the word 'mixed'.",
+}
 
 
 def _fixed_item(text: str) -> QTableWidgetItem:
@@ -1869,8 +1949,8 @@ class AboutTab(QWidget):
     nobody touched is written back exactly as the file had it, so opening a
     config never makes it look changed.
 
-    The factor kinds and level meanings follow the Global tab's factors
-    table: one row per declared level, and what was typed is remembered while
+    The factor kinds (a column of the Design tab's factors table) and the
+    level meanings follow the factors: one row per declared level, and what was typed is remembered while
     the factors change. A level the design stops declaring loses its row and
     is no longer written. A level the file describes but the design never
     declared has no row: it is not this tab's to drop, so it is kept, and
@@ -1897,8 +1977,10 @@ class AboutTab(QWidget):
         self._base: dict = {}
         #: :meth:`section` as it was right after the load.
         self._at_load: dict = {}
-        #: Sex values the file holds that have no checkbox; written back.
+        #: Sex words the file holds that are not sexes; written back.
         self._other_sex: list[str] = []
+        self._sex_note = ""
+        self._filling = False
         self._factors: dict[str, list[str]] = {}
         ## What was loaded or typed, by factor and by (factor, level). It
         ## outlives a row, so a level renamed and renamed back is as it was.
@@ -1921,24 +2003,6 @@ class AboutTab(QWidget):
         layout = QVBoxLayout(page)
         layout.setAlignment(Qt.AlignmentFlag.AlignTop)
 
-        info_row = QHBoxLayout()
-        info = QLabel(ABOUT_INTRO)
-        info.setWordWrap(True)
-        info_row.addWidget(info, 1)
-        info_row.addWidget(HelpButton("config_overview", tooltip="The about: section"))
-        layout.addLayout(info_row)
-
-        start_row = QHBoxLayout()
-        self.start_button = QPushButton("Start from another recording…")
-        self.start_button.setToolTip(START_FROM_TOOLTIP)
-        self.start_button.clicked.connect(self._choose_start_from)
-        self.start_note = QLabel("")
-        self.start_note.setWordWrap(True)
-        self.start_note.setStyleSheet("font-style: italic;")
-        start_row.addWidget(self.start_button)
-        start_row.addWidget(self.start_note, 1)
-        layout.addLayout(start_row)
-
         def _notes(placeholder: str, height: int) -> QPlainTextEdit:
             edit = QPlainTextEdit()
             edit.setPlaceholderText(placeholder)
@@ -1946,22 +2010,23 @@ class AboutTab(QWidget):
             edit.setTabChangesFocus(True)
             return edit
 
-        def _heading(text: str) -> QLabel:
-            label = _section_label(text)
-            label.setContentsMargins(0, 10, 0, 0)
-            return label
+        def _form() -> QFormLayout:
+            form = QFormLayout()
+            form.setFieldGrowthPolicy(
+                QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
+            form.setLabelAlignment(Qt.AlignmentFlag.AlignRight)
+            return form
 
-        ## One form for every field, so the fields line up down the page;
-        ## the section headings are rows that span it.
-        form = self._form = QFormLayout()
-        form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
-        layout.addLayout(form)
-
-        form.addRow(_heading("This recording"))
+        # -- About this recording
+        card = Card("About this recording", Category.LOAD, subtitle=ABOUT_INTRO)
+        card.add_title_widget(
+            HelpButton("config_overview", tooltip="The about: section"))
+        form = self._form = _form()
         self.title = QLineEdit()
         self.title.setPlaceholderText(
             "One line, such as: Light preference, MBON10 silenced, replicate 1")
         self.title_count = QLabel("")
+        self.title_count.setObjectName("PtrackCardSubtitle")
         self.title_count.setToolTip(
             f"A title of up to {about_mod.TITLE_LIMIT} characters fits on one "
             "line in a list of recordings. A longer one is still saved.")
@@ -1981,22 +2046,48 @@ class AboutTab(QWidget):
         self.series.setPlaceholderText(
             "Shared by replicate recordings, such as valence-mbon10-2026")
         form.addRow("Series:", self.series)
+        ## The catalogue's, shown and never typed: greyed, as pyflic's
+        ## read-only fields are.
         self.run_value = QLabel("")
-        self.run_value.setTextInteractionFlags(
-            Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.run_value.setEnabled(False)
         self.run_value.setToolTip(RUN_TOOLTIP)
+        self._run_row = form.rowCount()
         form.addRow("Run:", self.run_value)
+        card.add_body(form)
+        start_row = QHBoxLayout()
+        self.start_button = ActionButton(
+            "Start from another recording…", Category.LOAD, icon_name="open")
+        self.start_button.setToolTip(START_FROM_TOOLTIP)
+        self.start_button.setSizePolicy(
+            QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+        self.start_button.clicked.connect(self._choose_start_from)
+        start_row.addWidget(self.start_button)
+        start_row.addStretch(1)
+        card.add_body(start_row)
+        self.start_note = QLabel("")
+        self.start_note.setWordWrap(True)
+        self.start_note.setStyleSheet("font-style: italic;")
+        card.add_body(self.start_note)
+        layout.addWidget(card)
 
-        form.addRow(_heading("The flies"))
+        # -- The flies
+        flies = Card("The flies", Category.LOAD)
+        form = _form()
         self.organism = QLineEdit(DEFAULT_ORGANISM)
         form.addRow("Organism:", self.organism)
         sex_row = QHBoxLayout()
-        self.sex_checks: dict[str, QCheckBox] = {}
-        for value in about_mod.SEX_CHOICES:
-            check = QCheckBox(value)
-            self.sex_checks[value] = check
-            sex_row.addWidget(check)
+        ## One of three, or none: radio buttons a second click clears, so
+        ## "not said" is always one click away.
+        self.sex_buttons: dict[str, QRadioButton] = {}
+        for value in SEX_OPTIONS:
+            button = QRadioButton(value)
+            button.setAutoExclusive(False)
+            button.setToolTip(SEX_TOOLTIPS.get(value, ""))
+            button.toggled.connect(lambda on, v=value: self._on_sex_toggled(v, on))
+            self.sex_buttons[value] = button
+            sex_row.addWidget(button)
         self.other_sex_label = QLabel("")
+        self.other_sex_label.setStyleSheet("color: palette(mid); font-style: italic;")
         sex_row.addWidget(self.other_sex_label)
         sex_row.addStretch(1)
         form.addRow("Sex:", sex_row)
@@ -2004,8 +2095,12 @@ class AboutTab(QWidget):
         self.age_at_start.setPlaceholderText(
             "At the start of the recording, such as 5-7 days")
         form.addRow("Age at start:", self.age_at_start)
+        flies.add_body(form)
+        layout.addWidget(flies)
 
-        form.addRow(_heading("Protocol and notes"))
+        # -- Protocol and notes
+        protocol = Card("Protocol and notes", Category.LOAD)
+        form = _form()
         self.protocol_edits = {field: QLineEdit()
                                for field in about_mod.PROTOCOL_FIELDS}
         self.protocol_edits["name"].setPlaceholderText("Such as Valence two-choice")
@@ -2017,6 +2112,9 @@ class AboutTab(QWidget):
         form.addRow("Link:", self.protocol_edits["link"])
         self.notes = _notes("Anything else worth knowing about this recording.", 80)
         form.addRow("Notes:", self.notes)
+        protocol.add_body(form)
+        layout.addWidget(protocol)
+        layout.addStretch(1)
 
         #: The text fields, by the key each is saved under.
         self._text_widgets = {
@@ -2029,37 +2127,65 @@ class AboutTab(QWidget):
         self._form_keys = {*self._text_widgets, about_mod.SEX_KEY,
                            about_mod.PROTOCOL_KEY, about_mod.FACTORS_KEY}
 
-        layout.addWidget(_heading("Factors and levels"))
-        hint = QLabel(
-            "What kind of variable each design factor is, and a few words for "
-            "each level: the cross, the dose, the diet. The rows follow the "
-            "factors on the Global tab.")
-        hint.setWordWrap(True)
-        layout.addWidget(hint)
-        self.kinds_table = QTableWidget(0, 2)
-        self.kinds_table.setHorizontalHeaderLabels(["Factor", "Kind"])
+        ## What each level means: shown on the Design tab (DesignTab puts it
+        ## in its card), kept here because this tab writes about.factors.
         self.meanings_table = QTableWidget(0, 3)
         self.meanings_table.setHorizontalHeaderLabels(
             ["Factor", "Level", "What it means"])
-        for table in (self.kinds_table, self.meanings_table):
-            header = table.horizontalHeader()
-            for column in range(table.columnCount() - 1):
-                header.setSectionResizeMode(
-                    column, QHeaderView.ResizeMode.ResizeToContents)
-            header.setSectionResizeMode(table.columnCount() - 1,
-                                        QHeaderView.ResizeMode.Stretch)
-            table.verticalHeader().setVisible(False)
-            table.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
-            table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-            table.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-            table.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-            layout.addWidget(table)
-        ## A kind is one word: the table need not span the page to hold it.
-        self.kinds_table.setMaximumWidth(360)
-        layout.addStretch(1)
+        ## pyflic's MeaningTable: Factor and Level three tenths each, plain
+        ## editable cells (no cell widgets: they paint grey).
+        self._meaning_shares = ColumnShares(self.meanings_table, (3, 3, 4))
+        self.meanings_table.verticalHeader().setVisible(False)
+        self.meanings_table.setSelectionMode(
+            QAbstractItemView.SelectionMode.SingleSelection)
+        self.meanings_table.setEditTriggers(
+            QAbstractItemView.EditTrigger.DoubleClicked
+            | QAbstractItemView.EditTrigger.SelectedClicked
+            | QAbstractItemView.EditTrigger.EditKeyPressed
+            | QAbstractItemView.EditTrigger.AnyKeyPressed)
+        self.meanings_table.setVerticalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
 
         self._global_tab.factorsChanged.connect(self._on_factors_changed)
         self.load({})
+
+    def _on_sex_toggled(self, value: str, on: bool) -> None:
+        if not self._filling:
+            self._sex_note = ""
+        if on:
+            for other, button in self.sex_buttons.items():
+                if other != value and button.isChecked():
+                    button.blockSignals(True)
+                    button.setChecked(False)
+                    button.blockSignals(False)
+        self._show_other_sex()
+
+    def sex(self) -> str:
+        """The chosen sex (female, male or mixed), or ``""``."""
+        return next((v for v, b in self.sex_buttons.items() if b.isChecked()), "")
+
+    def _show_other_sex(self) -> None:
+        parts = [self._sex_note] if self._sex_note else []
+        if self._other_sex:
+            parts.append(f"also kept: {', '.join(self._other_sex)}")
+        self.other_sex_label.setText(" · ".join(parts))
+
+    def has_sex_factor(self) -> bool:
+        """The About gives a design factor the kind ``sex``: the recording
+        holds more than one sex."""
+        notes = about_mod.factor_notes(self._base)
+        return any(body.get("kind") == "sex" for body in notes.values())
+
+    @staticmethod
+    def read_sex(words: list[str]) -> tuple[str, list[str]]:
+        """``(choice, other words)`` from a file's sex words: one known sex is
+        that sex; ``mixed`` among them, or more than one sex, is ``mixed``.
+        Words that are not sexes are returned to be kept."""
+        known = [w.lower() for w in words if w.lower() in SEX_OPTIONS]
+        others = [w for w in words if w.lower() not in SEX_OPTIONS]
+        if MIXED_SEX in known or len(set(known)) > 1:
+            return MIXED_SEX, others
+        return (known[0] if known else ""), others
 
     def _on_title_changed(self, text: str) -> None:
         n = len(text.strip())
@@ -2072,17 +2198,24 @@ class AboutTab(QWidget):
     # ------------------------------------------------------------------
 
     def _on_factors_changed(self, factors: dict[str, list[str]]) -> None:
-        """Rebuild the rows when the Global tab's factors change, keeping
+        """Rebuild the rows when the Design tab's factors change, keeping
         what was typed."""
         self._harvest()
         self._factors = {str(name): list(levels) for name, levels in factors.items()}
         self._rebuild_rows()
 
     def _harvest(self) -> None:
-        """Take what the rows now say into the tab's memory."""
-        for r in range(self.kinds_table.rowCount()):
-            name = self.kinds_table.item(r, 0).text()
-            kind = self.kinds_table.cellWidget(r, 1).currentData() or ""
+        """Take what the rows now say into the tab's memory. Only a factor
+        this tab has shown a row for is read back: a name just typed into a
+        new row has no kind of its own yet."""
+        table = self._global_tab.factors_table
+        for r in range(table.rowCount()):
+            item = table.item(r, 0)
+            name = item.text().strip() if item else ""
+            combo = table.cellWidget(r, 1)
+            if not name or combo is None or name not in self._factors:
+                continue
+            kind = combo.currentData() or ""
             if kind:
                 self._kinds[name] = kind
             else:
@@ -2090,75 +2223,75 @@ class AboutTab(QWidget):
         for r in range(self.meanings_table.rowCount()):
             key = (self.meanings_table.item(r, 0).text(),
                    self.meanings_table.item(r, 1).text())
-            text = self.meanings_table.cellWidget(r, 2).text().strip()
+            text = self.meanings_table.item(r, 2).text().strip()
             if text:
                 self._meanings[key] = text
             else:
                 self._meanings.pop(key, None)
 
-    def _kind_combo(self, kind: str) -> QComboBox:
-        combo = _NoScrollComboBox()
-        combo.addItem("", "")
-        for value in about_mod.FACTOR_KINDS:
-            combo.addItem(value, value)
-        if kind and combo.findData(kind) < 0:
-            combo.addItem(kind, kind)          # kept as the file has it
-        combo.setCurrentIndex(max(combo.findData(kind), 0))
-        combo.setToolTip("What kind of variable this factor is "
-                         "(about.factors.<factor>.kind)")
-        return combo
-
     def _rebuild_rows(self) -> None:
-        self.kinds_table.setRowCount(0)
+        table = self._global_tab.factors_table
+        self._global_tab._ensure_kind_combos()
+        for r in range(table.rowCount()):
+            item = table.item(r, 0)
+            name = item.text().strip() if item else ""
+            if name:
+                _set_kind(table.cellWidget(r, 1), self._kinds.get(name, ""))
+        self.meanings_table.blockSignals(True)
         self.meanings_table.setRowCount(0)
         for name, levels in self._factors.items():
-            r = self.kinds_table.rowCount()
-            self.kinds_table.insertRow(r)
-            self.kinds_table.setItem(r, 0, _fixed_item(name))
-            self.kinds_table.setCellWidget(
-                r, 1, self._kind_combo(self._kinds.get(name, "")))
             self._shown_factors.add(name)
             for level in dict.fromkeys(levels):
                 r = self.meanings_table.rowCount()
                 self.meanings_table.insertRow(r)
                 self.meanings_table.setItem(r, 0, _fixed_item(name))
                 self.meanings_table.setItem(r, 1, _fixed_item(level))
-                edit = QLineEdit(self._meanings.get((name, level), ""))
-                edit.setFrame(False)
-                edit.setToolTip("A few words: the cross, the dose, the diet. "
+                cell = QTableWidgetItem(self._meanings.get((name, level), ""))
+                cell.setToolTip("A few words: the cross, the dose, the diet. "
                                 "Optional; saved under about.factors.")
-                self.meanings_table.setCellWidget(r, 2, edit)
+                self.meanings_table.setItem(r, 2, cell)
                 self._shown_levels.add((name, level))
-        _fit_rows(self.kinds_table)
-        _fit_rows(self.meanings_table)
+        self.meanings_table.blockSignals(False)
+        fit_rows(self.meanings_table, ROW_HEIGHT)
 
     def kinds(self) -> dict[str, str]:
         """Each declared factor's kind as the rows show it (``""`` for none)."""
-        return {self.kinds_table.item(r, 0).text():
-                self.kinds_table.cellWidget(r, 1).currentData() or ""
-                for r in range(self.kinds_table.rowCount())}
+        table = self._global_tab.factors_table
+        out: dict[str, str] = {}
+        for r in range(table.rowCount()):
+            item = table.item(r, 0)
+            name = item.text().strip() if item else ""
+            if name and table.cellWidget(r, 1) is not None:
+                out[name] = table.cellWidget(r, 1).currentData() or ""
+        return out
 
     def meanings(self) -> dict[tuple[str, str], str]:
         """Each declared level's meaning as the rows show it, in row order."""
         return {(self.meanings_table.item(r, 0).text(),
                  self.meanings_table.item(r, 1).text()):
-                self.meanings_table.cellWidget(r, 2).text().strip()
+                self.meanings_table.item(r, 2).text().strip()
                 for r in range(self.meanings_table.rowCount())}
 
     def kind_combo(self, factor: str) -> QComboBox:
-        """The kind dropdown of *factor*'s row."""
-        for r in range(self.kinds_table.rowCount()):
-            if self.kinds_table.item(r, 0).text() == factor:
-                return self.kinds_table.cellWidget(r, 1)
+        """The kind dropdown of *factor*'s row on the Design tab."""
+        table = self._global_tab.factors_table
+        for r in range(table.rowCount()):
+            item = table.item(r, 0)
+            if item and item.text().strip() == factor:
+                return table.cellWidget(r, 1)
         raise KeyError(factor)
 
-    def meaning_edit(self, factor: str, level: str) -> QLineEdit:
-        """The meaning field of the row for *level* of *factor*."""
+    def meaning_item(self, factor: str, level: str) -> QTableWidgetItem:
+        """The What it means cell of the row for *level* of *factor*."""
         for r in range(self.meanings_table.rowCount()):
             if (self.meanings_table.item(r, 0).text() == factor
                     and self.meanings_table.item(r, 1).text() == level):
-                return self.meanings_table.cellWidget(r, 2)
+                return self.meanings_table.item(r, 2)
         raise KeyError((factor, level))
+
+    def set_meaning(self, factor: str, level: str, text: str) -> None:
+        """Type *text* into that row's What it means cell."""
+        self.meaning_item(factor, level).setText(text)
 
     # ------------------------------------------------------------------
     # Load / dump
@@ -2220,16 +2353,29 @@ class AboutTab(QWidget):
                 self._text_widgets[key].setText(value)
         run = about_mod._text(section.get(about_mod.RUN_KEY))
         self.run_value.setText(run)
-        self._form.setRowVisible(self.run_value, bool(run))
+        self._form.setRowVisible(self._run_row, bool(run))
 
-        sexes = about_mod.sex_values(section.get(about_mod.SEX_KEY))
-        lowered = [value.lower() for value in sexes]
-        for value, check in self.sex_checks.items():
-            check.setChecked(value in lowered)
-        self._other_sex = [value for value in sexes
-                           if value.lower() not in self.sex_checks]
-        self.other_sex_label.setText(
-            f"also: {', '.join(self._other_sex)}" if self._other_sex else "")
+        words = about_mod.sex_values(section.get(about_mod.SEX_KEY))
+        chosen, self._other_sex = self.read_sex(words)
+        self._filling = True
+        try:
+            for value, button in self.sex_buttons.items():
+                button.setChecked(value == chosen)
+        finally:
+            self._filling = False
+        known = [w for w in words if w.lower() in SEX_OPTIONS]
+        self._sex_note = (f"the file says {', '.join(known)}: read as {chosen}"
+                          if len(known) > 1 else "")
+        ## A factor of kind sex means more than one sex, so mixed. No other
+        ## default: a file that says nothing of sex stays that way.
+        if not chosen and self.has_sex_factor():
+            self._filling = True
+            try:
+                self.sex_buttons[MIXED_SEX].setChecked(True)
+            finally:
+                self._filling = False
+            self._sex_note = "mixed: the design has a factor of kind sex"
+        self._show_other_sex()
 
         protocol = section.get(about_mod.PROTOCOL_KEY)
         if isinstance(protocol, str):
@@ -2256,9 +2402,8 @@ class AboutTab(QWidget):
         for key, widget in self._text_widgets.items():
             section[key] = (widget.toPlainText() if isinstance(widget, QPlainTextEdit)
                             else widget.text()).strip()
-        section[about_mod.SEX_KEY] = [
-            value for value, check in self.sex_checks.items() if check.isChecked()
-        ] + self._other_sex
+        section[about_mod.SEX_KEY] = (
+            [value for value in [self.sex()] if value] + self._other_sex)
         kept = self._base.get(about_mod.PROTOCOL_KEY)
         protocol = ({key: copy.deepcopy(value) for key, value in kept.items()
                      if key not in about_mod.PROTOCOL_FIELDS}
@@ -2387,7 +2532,7 @@ class AboutTab(QWidget):
             about_mod.FACTORS_KEY)
         left_out = ("" if everything == declared else
                     " What it says of factors or levels this config does not "
-                    "declare was left out: declare them on the Global tab "
+                    "declare was left out: declare them on the Design tab "
                     "first if they belong here.")
         self.start_note.setText(
             f"Started from {label}: {', '.join(taken)}.{left_out} The title, "
@@ -2405,6 +2550,122 @@ class AboutTab(QWidget):
             "YAML files (*.yaml *.yml);;All files (*)")
         if chosen:
             self.start_from_file(chosen)
+
+
+#: Width (pixels) of the combos in the Experiment card: pyflic's form look.
+_DESIGN_COMBO_WIDTH = 260
+
+
+class DesignTab(QWidget):
+    """The Design tab, as pyflic's and pyEggAnalysis's: the Experiment, the
+    design factors as one table (Factor, Kind, Levels) and what each level
+    means.
+
+    It lays out widgets that the other two tabs own, so every old path keeps
+    working: the experiment type, tracking type and rig, the factors table
+    and the type summary are the :class:`GlobalTab`'s (they drive the
+    tracking tab, the region seeding and the rig layout), and the meanings
+    table and each factor's kind are the :class:`AboutTab`'s (it writes
+    ``about.factors``).
+    """
+
+    def __init__(self, global_tab: GlobalTab, about_tab: AboutTab):
+        super().__init__()
+        self._global_tab = global_tab
+        self._about_tab = about_tab
+
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        outer.addWidget(scroll)
+        page = QWidget()
+        scroll.setWidget(page)
+        layout = QVBoxLayout(page)
+        layout.setAlignment(Qt.AlignmentFlag.AlignTop)
+
+        # -- Experiment
+        card = Card(
+            "Experiment", Category.TOOLS,
+            subtitle="What kind of experiment this is, which tracker reads it "
+                     "and on which rig.")
+        card.add_title_widget(
+            HelpButton("config_global", tooltip="Experiment type help"))
+        form = QFormLayout()
+        form.setFieldGrowthPolicy(
+            QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
+        form.setLabelAlignment(Qt.AlignmentFlag.AlignRight)
+        for label, combo in (("Experiment type:", global_tab.experiment_type),
+                             ("Tracking type:", global_tab.tracking_type),
+                             ("Tracking rig:", global_tab.tracking_rig)):
+            combo.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+            combo.setFixedWidth(_DESIGN_COMBO_WIDTH)
+            form.addRow(label, combo)
+        card.add_body(form)
+        card.add_body(global_tab._type_summary)
+        layout.addWidget(card)
+
+        # -- Design factors
+        factors = Card(
+            "Design factors", Category.TOOLS,
+            subtitle="Each factor, what kind of variable it is, and its "
+                     "levels. Every region is given one level of each.")
+        table = self.factors_table = global_tab.factors_table
+        header = table.horizontalHeader()
+        header.setSectionResizeMode(0, QHeaderView.ResizeMode.Interactive)
+        header.setSectionResizeMode(1, QHeaderView.ResizeMode.Interactive)
+        header.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
+        table.setColumnWidth(0, 200)
+        table.setColumnWidth(1, 200)
+        table.verticalHeader().setVisible(False)
+        table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        table.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        factors.add_body(table)
+        buttons = QHBoxLayout()
+        self.add_factor_button = ActionButton(
+            "Add factor", Category.NEUTRAL, icon_name="new")
+        self.add_factor_button.clicked.connect(
+            lambda _c=False: global_tab._add_factor_row())
+        self.remove_factor_button = ActionButton(
+            "Remove", Category.NEUTRAL, icon_name="delete")
+        self.remove_factor_button.clicked.connect(
+            lambda _c=False: global_tab._remove_factor_row())
+        self.factor_up_button = ActionButton(
+            "Move up", Category.NEUTRAL, icon_name="up")
+        self.factor_up_button.clicked.connect(
+            lambda _c=False: global_tab._move_factor_row(-1))
+        self.factor_down_button = ActionButton(
+            "Move down", Category.NEUTRAL, icon_name="down")
+        self.factor_down_button.clicked.connect(
+            lambda _c=False: global_tab._move_factor_row(1))
+        for button in (self.add_factor_button, self.remove_factor_button,
+                       self.factor_up_button, self.factor_down_button):
+            buttons.addWidget(button)
+        buttons.addStretch(1)
+        factors.add_body(buttons)
+        layout.addWidget(factors)
+
+        # -- What each level means
+        meanings = Card(
+            "What each level means", Category.TOOLS,
+            subtitle="Optional: a few words per level, such as the cross or "
+                     "the dose.")
+        self.meanings_table = about_tab.meanings_table
+        meanings.add_body(self.meanings_table)
+        layout.addWidget(meanings)
+        ## Spare height goes below the cards: shared out among them it swelled
+        ## the title rows of the cards whose tables have a fixed height.
+        layout.addStretch(1)
+
+        global_tab.factorsChanged.connect(self._fit)
+        self._fit()
+
+    def _fit(self, *_args) -> None:
+        """Size both tables to their rows, which are as tall as each other's."""
+        fit_rows(self.factors_table, ROW_HEIGHT)
+        fit_rows(self.meanings_table, ROW_HEIGHT)
 
 
 def _same_file(a: Path, b: Path) -> bool:

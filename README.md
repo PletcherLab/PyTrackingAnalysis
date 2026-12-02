@@ -119,7 +119,7 @@ global:
 
 Every field is optional and no analysis reads any of it: no number, report or
 AI summary depends on it, and anything odd in it is a note, never an error.
-Fill it in on the Config Editor's **About** tab — `pytrack-config
+Fill it in on the Config Editor's **About** tab (the tab it opens on; the factor kinds and what each level means are on **Design**) — `pytrack-config
 /path/to/MyRecording` works on a folder that has no config yet, so a recording
 can be described before any Project exists. A new replicate starts from an
 earlier one's shared part (who ran it, the flies, the protocol, the factors),

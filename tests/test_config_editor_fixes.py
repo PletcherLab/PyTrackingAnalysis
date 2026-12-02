@@ -387,7 +387,7 @@ def test_round_trip_preserves_undeclared_factor_tokens(editor, config_path):
 
 def test_undeclared_tokens_survive_a_factor_column_rebuild(editor, config_path):
     """Editing the Global factors re-creates every region row from a snapshot."""
-    editor._global_tab.factors_table.item(1, 1).setText("Female, Male, Other")
+    editor._global_tab.factors_table.item(1, 2).setText("Female, Male, Other")
     editor._save()
 
     reloaded = yaml.safe_load(config_path.read_text())

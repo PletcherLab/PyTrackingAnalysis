@@ -96,10 +96,10 @@ reads both.
     Experiment Type and has no source to take a section from.
   - *The Config Editor's save* is the one writer that edits it (next item).
 
-- **The Config Editor's About tab edits it.** The fourth tab holds the
+- **The Config Editor's About tab edits it.** The first tab holds the
   fields; `run:` is shown and cannot be typed; each design factor has a kind
-  and each declared level a row for its meaning. The rows follow the Global
-  tab's factors table, and what was typed is remembered while the factors
+  (a column of the Design tab's factors table) and each declared level a row
+  for its meaning on the Design tab. The rows follow that factors table, and what was typed is remembered while the factors
   change: a level the design stops declaring loses its row and is no longer
   written, and renamed back it has its whole entry again. Only a level's
   meaning is edited (`about.with_meaning`): text stays text, and a mapping
