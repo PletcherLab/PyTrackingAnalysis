@@ -344,7 +344,28 @@ def _about_warnings(config: dict) -> list[str]:
     except Exception as err:  # noqa: BLE001 — nothing in about: may stop a load
         return [f"{about_mod.ABOUT_KEY}: could not be checked "
                 f"({type(err).__name__}: {err})"]
-    return [message for _where, message in problems]
+    notes = [message for _where, message in problems]
+    try:
+        notes += _sex_warnings(section)
+    except Exception:  # noqa: BLE001 — advice only
+        pass
+    return notes
+
+
+def _sex_warnings(section) -> list[str]:
+    """One sex named beside a factor of kind ``sex``: a recording with more
+    than one sex is mixed (labdata's rule for ``biology.sex``)."""
+    if not isinstance(section, dict):
+        return []
+    known = {w.lower() for w in about_mod.sex_values(section.get(about_mod.SEX_KEY))}
+    single = sorted(known & set(about_mod.SEX_CHOICES))
+    if len(single) != 1 or "mixed" in known:
+        return []
+    notes = about_mod.factor_notes(about_mod.read_about({about_mod.ABOUT_KEY: section}))
+    if not any(body.get("kind") == "sex" for body in notes.values()):
+        return []
+    return [f"about.sex is {single[0]}, but the design has a factor of kind sex: "
+            "a recording with more than one sex is mixed"]
 
 
 def config_file_warnings(path) -> list[str]:

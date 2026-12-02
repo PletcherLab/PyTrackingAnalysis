@@ -209,3 +209,32 @@ def test_words_that_are_not_sexes_are_kept(tmp_path, open_editor):
     tab.sex_buttons["mixed"].click()
     assert window._dump_config()[KEY]["sex"] == ["mixed", "mated"]
 
+
+
+def test_one_sex_beside_a_factor_of_kind_sex_is_warned_about(
+        tmp_path, open_editor, dialogs):
+    from pytrackinganalysis import config_validation
+
+    def warned(about):
+        return [w for w in config_validation.config_warnings({
+            "about": about,
+            "global": {"experimental_design_factors": {"Sex": ["F", "M"]}}})
+            if "factor of kind sex" in w]
+
+    kind = {"factors": {"Sex": {"kind": "sex"}}}
+    assert warned({"sex": ["female"], **kind}) == [
+        "about.sex is female, but the design has a factor of kind sex: "
+        "a recording with more than one sex is mixed"]
+    assert warned({"sex": ["mixed"], **kind}) == []
+    assert warned({**kind}) == []
+    assert warned({"sex": ["female"]}) == []
+
+    ## On a save it is a note, never a refusal, and the value is unchanged.
+    member = recording(tmp_path / "M1", about={"sex": ["male"], **{
+        "factors": {"Genotype": {"kind": "sex"}}}})
+    window = open_editor(member)
+    window._about_tab.title.setText("T")
+    window._save()
+    assert read_config(member)[KEY]["sex"] == ["male"]
+    [said] = dialogs["information"]
+    assert "about.sex is male" in said[2]
