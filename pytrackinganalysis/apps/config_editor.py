@@ -5,11 +5,11 @@
 
 Wraps the form-based tab widgets (:mod:`._config_tabs`) in a pyflic-style
 chrome: :class:`TopBar` with Open/Save/Save-As and a theme toggle, a path
-bar with an amber dirty indicator, and a four-tab :class:`QTabWidget` hosted
+bar with an amber dirty indicator, and a five-tab :class:`QTabWidget` hosted
 inside a :class:`Card`.  The Script Editor (Phase 4) opens from the toolbar
 as a non-modal child window.
 
-The fourth tab, About, edits the optional ``about:`` section — what the
+The first tab, About, edits the optional ``about:`` section — what the
 recording is, which no analysis reads (ADR-0019).  It is also why
 ``pytrack-config <folder>`` is where a recording is described before any
 Project exists: the editor opens on a folder with no config yet and writes
@@ -71,7 +71,13 @@ from ..ui import (
     set_windows_app_id,
 )
 from ..ui import settings as ui_settings
-from ._config_tabs import AboutTab, CountingRegionsTab, GlobalTab, TrackingRegionsTab
+from ._config_tabs import (
+    AboutTab,
+    CountingRegionsTab,
+    DesignTab,
+    GlobalTab,
+    TrackingRegionsTab,
+)
 
 #: The window's title with no file open, and the title the Lab Hub's App
 #: Manifest gives it (``labapp.toml``, ``[windows.config]``).
@@ -249,8 +255,8 @@ class ConfigEditorWindow(QMainWindow):
         tabs_card = Card(
             "Configuration",
             category=Category.NEUTRAL,
-            subtitle="Edit the global settings, tracking regions, and counting "
-                     "regions, and say what the recording is.",
+            subtitle="Say what the recording is, set its design, edit the "
+                     "global settings, and the tracking and counting regions.",
             icon_name="config",
         )
         tabs_card.add_title_widget(
@@ -261,10 +267,13 @@ class ConfigEditorWindow(QMainWindow):
         self._tracking_tab = TrackingRegionsTab(self._global_tab)
         self._counting_tab = CountingRegionsTab()
         self._about_tab = AboutTab(self._global_tab, person=self.person)
+        self._design_tab = DesignTab(self._global_tab, self._about_tab)
+        self._tabs.addTab(self._about_tab, "About")
+        self._tabs.addTab(self._design_tab, "Design")
         self._tabs.addTab(self._global_tab, "Global")
         self._tabs.addTab(self._tracking_tab, "Tracking regions")
         self._tabs.addTab(self._counting_tab, "Counting regions")
-        self._tabs.addTab(self._about_tab, "About")
+        self._tabs.setCurrentWidget(self._about_tab)
         # When the user picks a typed Experiment Type, offer to seed its required
         # counting regions (never deleting existing ones).
         self._global_tab.experimentTypeChanged.connect(self._maybe_seed_required_regions)
@@ -376,7 +385,7 @@ class ConfigEditorWindow(QMainWindow):
             self._global_tab.load(config)
             self._tracking_tab.load(config)
             self._counting_tab.load(config)
-            ## Last: its level rows follow the factors the Global tab now holds.
+            ## Last: its level rows follow the factors the Design tab now holds.
             self._about_tab.load(config)
         finally:
             self._loading = False

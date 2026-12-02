@@ -938,15 +938,14 @@ def test_t2_a_full_section_opens_and_shows_every_field(tmp_path, open_editor):
     window = open_editor(member)
     tab = window._about_tab
 
-    assert window._tabs.count() == 4
-    assert window._tabs.tabText(3) == "About" and window._tabs.widget(3) is tab
+    assert window._tabs.tabText(0) == "About" and window._tabs.widget(0) is tab
     assert tab.title.text() == FULL["title"]
     assert tab.title_count.text() == f"{len(FULL['title'])}/60"
     assert tab.purpose.toPlainText() == FULL["purpose"]
     assert tab.experimenter.text() == "atester"
     assert tab.series.text() == "valence-mbon10-2026"
     assert tab.organism.text() == "Drosophila melanogaster"
-    assert tab.sex_checks["female"].isChecked() and not tab.sex_checks["male"].isChecked()
+    assert tab.sex() == "female"
     assert tab.age_at_start.text() == "5-7 days"
     assert {field: edit.text() for field, edit in tab.protocol_edits.items()} == \
         FULL["protocol"]
@@ -1081,7 +1080,7 @@ def test_t2_blanking_every_field_writes_no_section(tmp_path, open_editor):
     tab = window._about_tab
     tab.title.clear()
     tab.purpose.clear()
-    tab.sex_checks["male"].setChecked(False)
+    tab.sex_buttons["male"].setChecked(False)
     tab.protocol_edits["name"].clear()
     tab.organism.clear()                                     # the default is a field too
 
@@ -1196,7 +1195,7 @@ def test_after_a_save_untouched_means_as_last_saved(tmp_path, open_editor):
 
 def rename_levels(window, text, row=0) -> None:
     """Type *text* into the Global tab's levels cell, as a person would."""
-    window._global_tab.factors_table.item(row, 1).setText(text)
+    window._global_tab.factors_table.item(row, 2).setText(text)
 
 
 def test_t3_renaming_a_level_drops_its_row_and_keeps_the_others(tmp_path, open_editor):
@@ -1237,21 +1236,21 @@ def test_t3_what_was_typed_is_kept_as_the_factors_change(tmp_path, open_editor):
     window = open_editor(member)
     tab = window._about_tab
 
-    tab.meaning_edit("Genotype", "Ctrl").setText("w1118")
+    tab.set_meaning("Genotype", "Ctrl", "w1118")
     tab.kind_combo("Genotype").setCurrentIndex(tab.kind_combo("Genotype").findData("genotype"))
     rename_levels(window, "Ctrl, Treated, Rescue")
     table = window._global_tab.factors_table
     table.insertRow(1)
     from PyQt6.QtWidgets import QTableWidgetItem
     table.setItem(1, 0, QTableWidgetItem("Sex"))
-    table.setItem(1, 1, QTableWidgetItem("Female, Male"))
+    table.setItem(1, 2, QTableWidgetItem("Female, Male"))
 
     assert list(tab.meanings()) == [("Genotype", "Ctrl"), ("Genotype", "Treated"),
                                     ("Genotype", "Rescue"), ("Sex", "Female"),
                                     ("Sex", "Male")]
     assert tab.meanings()[("Genotype", "Ctrl")] == "w1118"
     assert tab.kinds() == {"Genotype": "genotype", "Sex": ""}
-    tab.meaning_edit("Sex", "Female").setText("virgin")
+    tab.set_meaning("Sex", "Female", "virgin")
     tab.kind_combo("Sex").setCurrentIndex(tab.kind_combo("Sex").findData("sex"))
     assert window._dump_config()[KEY] == {**FLY, "factors": {
         "Genotype": {"kind": "genotype", "levels": {"Ctrl": "w1118"}},
@@ -1275,14 +1274,14 @@ def test_a_level_mapping_keeps_its_other_keys_when_its_meaning_changes(
     tab = window._about_tab
     entry = FULL["factors"]["Genotype"]["levels"]["Ctrl"]
 
-    tab.meaning_edit("Genotype", "Ctrl").setText(" the control cross ")
-    tab.meaning_edit("Genotype", "Treated").setText("the silenced cross")
+    tab.set_meaning("Genotype", "Ctrl", " the control cross ")
+    tab.set_meaning("Genotype", "Treated", "the silenced cross")
     levels = window._dump_config()[KEY]["factors"]["Genotype"]["levels"]
     assert levels["Ctrl"] == {**entry, "definition": "the control cross"}
     assert levels["Treated"] == "the silenced cross"         # text stays text
 
-    tab.meaning_edit("Genotype", "Ctrl").clear()
-    tab.meaning_edit("Genotype", "Treated").clear()
+    tab.set_meaning("Genotype", "Ctrl", "")
+    tab.set_meaning("Genotype", "Treated", "")
     levels = window._dump_config()[KEY]["factors"]["Genotype"]["levels"]
     assert levels == {"Ctrl": {k: v for k, v in entry.items() if k != "definition"}}
 
@@ -1318,14 +1317,14 @@ def test_other_values_the_form_has_no_widget_for_are_kept(tmp_path, open_editor)
     window = open_editor(member)
     tab = window._about_tab
 
-    assert tab.sex_checks["female"].isChecked()
+    assert tab.sex() == "female"
     assert "hermaphrodite" in tab.other_sex_label.text()
     assert tab.kinds() == {"Genotype": "strain"}             # shown as the file has it
-    tab.sex_checks["male"].setChecked(True)
+    tab.sex_buttons["male"].setChecked(True)      # one of three: replaces female
 
     assert window._dump_config()[KEY] == {
         **FLY,
-        "sex": ["female", "male", "hermaphrodite"],
+        "sex": ["male", "hermaphrodite"],
         "protocol": {"name": "P", "x_doi": "10.1/x"},
         "factors": {"Genotype": {"kind": "strain"}}}
 
@@ -1335,7 +1334,7 @@ def test_opening_a_second_file_never_keeps_the_first_files_description(
     first = recording(tmp_path / "First", about=full_about())
     second = recording(tmp_path / "Second")
     window = open_editor(first)
-    window._about_tab.meaning_edit("Genotype", "Ctrl").setText("typed, never saved")
+    window._about_tab.set_meaning("Genotype", "Ctrl", "typed, never saved")
 
     window._load_path(second / "tracking_config.yaml")
 
@@ -1366,7 +1365,7 @@ def test_a6_starting_from_an_earlier_recording_fills_the_shared_part_only(
     assert tab.experimenter.text() == "atester"
     assert tab.series.text() == "valence-mbon10-2026"
     assert tab.organism.text() == "Drosophila melanogaster"
-    assert tab.sex_checks["female"].isChecked()
+    assert tab.sex() == "female"
     assert tab.age_at_start.text() == "5-7 days"
     assert tab.protocol_edits["link"].text() == "https://example.org/valence"
     assert tab.kinds() == {"Genotype": "genotype"}
@@ -1433,7 +1432,7 @@ def test_a6_only_the_factors_and_levels_this_config_declares_are_taken(
     assert config_validation.config_warnings(window._dump_config()) == []
     ## And the person is told, so a factor not yet declared is not a surprise.
     assert "left out" in window._about_tab.start_note.text()
-    assert "Global tab" in window._about_tab.start_note.text()
+    assert "Design tab" in window._about_tab.start_note.text()
 
 
 def test_a6_a_field_the_earlier_recording_lacks_keeps_this_recordings(
@@ -1896,7 +1895,7 @@ def test_a_folder_with_a_recording_and_no_config_can_be_described(
     tab.title.setText("Light preference, MBON10 silenced, replicate 1")
     tab.purpose.setPlainText("Whether silencing MBON10 changes the preference for light.")
     tab.experimenter.setText("atester")
-    tab.sex_checks["female"].setChecked(True)
+    tab.sex_buttons["female"].setChecked(True)
     window._save()
 
     assert dialogs["information"] and not dialogs["warning"] and not dialogs["critical"]
@@ -1916,8 +1915,8 @@ def test_a_folder_with_a_recording_and_no_config_can_be_described(
     table = window._global_tab.factors_table
     table.insertRow(0)
     table.setItem(0, 0, QTableWidgetItem("Genotype"))
-    table.setItem(0, 1, QTableWidgetItem("Ctrl, Treated"))
-    tab.meaning_edit("Genotype", "Ctrl").setText("w1118 > UAS-GtACR1")
+    table.setItem(0, 2, QTableWidgetItem("Ctrl, Treated"))
+    tab.set_meaning("Genotype", "Ctrl", "w1118 > UAS-GtACR1")
     window._save()
     saved = read_config(folder)
     assert saved[KEY]["factors"] == {"Genotype": {"levels": {"Ctrl": "w1118 > UAS-GtACR1"}}}
