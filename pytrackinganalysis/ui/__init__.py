@@ -8,7 +8,7 @@ ever share a process.
 from .icons import app_icon, icon, set_windows_app_id
 from .theme import Category, ThemeMode, apply_theme, category_color, current_mode, resolved_mode
 from .widgets import ActionButton, Card, OutputLog, PlotDock, SidebarNav, TopBar
-from .zoom import ZoomableImageView, ZoomableTextView
+from .zoom import ZoomableImageView, ZoomableMarkdownView, ZoomableTextView
 
 __all__ = [
     "ActionButton",
@@ -20,6 +20,7 @@ __all__ = [
     "ThemeMode",
     "TopBar",
     "ZoomableImageView",
+    "ZoomableMarkdownView",
     "ZoomableTextView",
     "apply_theme",
     "category_color",

@@ -31,7 +31,7 @@ import matplotlib
 
 matplotlib.use("Agg")
 
-from PyQt6.QtCore import QEvent, QSize, Qt, QTimer, QUrl
+from PyQt6.QtCore import QEvent, QObject, QSize, Qt, QTimer, QUrl, pyqtSignal
 from PyQt6.QtGui import QBrush, QDesktopServices, QKeySequence, QShortcut
 from PyQt6.QtWidgets import (
     QApplication,
@@ -88,6 +88,7 @@ from ..ui import (
     OutputLog,
     PlotDock,
     ZoomableImageView,
+    ZoomableMarkdownView,
     ZoomableTextView,
     app_icon,
     apply_theme,
@@ -180,6 +181,16 @@ def _tracking_type_label(exp) -> str | None:
     return _TRACKING_TYPE_LABELS.get(str(name), str(name).lower())
 
 
+class _ReportRelay(QObject):
+    """Carries a finished report's Markdown path from a worker to the GUI thread.
+
+    Widgets are never created on a worker thread: the job emits, and the slot
+    runs on the GUI thread, where the tab is made.
+    """
+
+    report = pyqtSignal(str)
+
+
 class HubWindow(QMainWindow):
     """The Analysis Hub main window."""
 
@@ -219,6 +230,8 @@ class HubWindow(QMainWindow):
         # the same file is re-saved by a subsequent task run. Stored by widget
         # (not index) so it survives the user closing other tabs.
         self._artifact_tabs: dict[str, QWidget] = {}
+        self._report_relay = _ReportRelay(self)
+        self._report_relay.report.connect(lambda p: self._open_report_tab(Path(p)))
 
         self._build_ui()
 
@@ -1257,6 +1270,7 @@ class HubWindow(QMainWindow):
                     + "; ".join(failures))
             result = project.build_combined_analysis()
             path = project.create_report()
+            self._emit_report(path)
             return (
                 f"{task_name} complete: ran {len(project.experiment_names)} "
                 f"replicate analyses, wrote Combined Analysis "
@@ -1309,6 +1323,9 @@ class HubWindow(QMainWindow):
         if opened:
             self._log.append_line(
                 f"[reports] opened {opened} report(s) in your PDF viewer.")
+        ## The formatted copy opens as a tab beside the PDFs.
+        for path in targets:
+            self._open_report_tab(path.with_suffix(".md"))
 
     def _project_ai_narrative(self) -> None:
         project = self._current_project()
@@ -1321,6 +1338,7 @@ class HubWindow(QMainWindow):
         def _do() -> str:
             project.generate_ai_summary(choice)
             path = project.create_report()
+            self._emit_report(path)
             return (f"AI narrative saved and report rebuilt: {path}. "
                     "It summarizes the pipeline's numbers; it performs no "
                     "analysis of its own.")
@@ -3394,10 +3412,13 @@ class HubWindow(QMainWindow):
             return
         exp = self._exp
         self._prompt_run_notes(exp)
-        self._spawn_task(
-            "Run analysis",
-            lambda: (exp.run_analysis(), exp.create_report(), "Analysis + report complete.")[-1],
-        )
+
+        def _do() -> str:
+            exp.run_analysis()
+            self._emit_report(exp.create_report())
+            return "Analysis + report complete."
+
+        self._spawn_task("Run analysis", _do)
 
     def _run_qc_only(self) -> None:
         if self._exp is None:
@@ -3410,7 +3431,13 @@ class HubWindow(QMainWindow):
             return
         exp = self._exp
         self._prompt_run_notes(exp)
-        self._spawn_task("PDF report", lambda: exp.create_report())
+
+        def _do() -> str:
+            path = exp.create_report()
+            self._emit_report(path)
+            return path
+
+        self._spawn_task("PDF report", _do)
 
     def _run_summarize(self) -> None:
         if self._exp is None:
@@ -3584,6 +3611,33 @@ class HubWindow(QMainWindow):
             lambda *_args, hub=self, k=key, w=view: hub._forget_artifact_tab(k, w)
         )
         self._plot_dock.add_widget(title, view, tab_icon)
+
+    def _emit_report(self, report_path) -> None:
+        """From a worker: ask the GUI thread to open the Markdown beside
+        *report_path* (the PDF, or the Markdown itself when the PDF failed)."""
+        self._report_relay.report.emit(str(Path(str(report_path)).with_suffix(".md")))
+
+    def _open_report_tab(self, md_path: Path) -> None:
+        """Show a Markdown report as a dock tab; opening it again replaces the tab.
+
+        Not gated by the Batch card's tab switch: a person asked for this
+        report. A missing file (a report made before the Markdown existed)
+        logs one plain line and opens nothing.
+        """
+        md_path = Path(md_path)
+        if not md_path.is_file():
+            self._log.append_line(
+                f"[reports] no formatted copy of {md_path.stem} yet "
+                f"({md_path.name} is missing); create the report again to get one.")
+            return
+        try:
+            view = ZoomableMarkdownView(md_path)
+        except Exception as err:  # noqa: BLE001
+            self._log_issue(f"[reports] could not open {md_path.name}: {err}")
+            return
+        self._plot_dock.add_widget(
+            md_path.name, view, icon("plots", category=Category.PLOTS),
+            replace_existing=True)
 
     def _forget_artifact_tab(self, key: str, widget: QWidget) -> None:
         """Drop *key* from the artifact map, but only if it still maps to *widget*.
