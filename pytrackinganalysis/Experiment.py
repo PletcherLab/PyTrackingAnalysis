@@ -1803,13 +1803,16 @@ class Experiment:
         embedded as raw text). It is written to the **project root** beside
         ``tracking_config.yaml`` as ``<project>_report.pdf`` — the project's
         front page — while the machine-readable artifacts stay in
-        ``analysis/``. ``cutoffs`` is accepted for back-compat and unused.
+        ``analysis/``. A Markdown copy of the same report model is written beside
+        the PDF as ``<project>_report.md`` (figures in ``<project>_report_figures/``);
+        it is still written if the PDF fails, and then its path is returned
+        instead of the PDF's. ``cutoffs`` is accepted for back-compat and unused.
         *notes*, when given, is persisted via :meth:`write_run_notes` (blank
         clears) and rendered near the top of the report; ``None`` keeps
         whatever notes are already saved. Returns the path to the written
         report.
         """
-        from .report import render as _render
+        from .report.render import render_with_markdown
 
         del cutoffs  # report sources the current analysis outputs, not a re-run.
         if notes is not None:
@@ -1822,9 +1825,7 @@ class Experiment:
         project_name = os.path.basename(os.path.normpath(self.project_directory))
         out_path = os.path.join(self.project_directory,
                                 f"{project_name}_report.{ext}")
-        _render(report, out_path, backend=backend)
-        print(f"Saved: {out_path}")
-        return out_path
+        return render_with_markdown(report, out_path, backend=backend)
 
     # ------------------------------------------------------------------
     # Run notes — user-provided context captured when a run is launched,

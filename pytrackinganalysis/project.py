@@ -1770,11 +1770,10 @@ class Project:
 
     def create_report(self, backend: str = "reportlab",
                       qc_cutoff: float = 0.9) -> str:
-        from .report import render as _render
+        from .report.render import render_with_markdown
         model = self.build_report_model(qc_cutoff=qc_cutoff)
         ext = {"reportlab": "pdf"}.get(backend, "pdf")
         out_path = os.path.join(self.project_directory,
                                 f"{self.name}_report.{ext}")
-        _render(model, out_path, backend=backend)
-        print(f"Saved: {out_path}")
-        return out_path
+        ## A Markdown copy of the same model goes beside the PDF.
+        return render_with_markdown(model, out_path, backend=backend)

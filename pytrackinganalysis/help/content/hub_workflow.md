@@ -37,7 +37,7 @@ The Project panel contains three cards, in the order the work happens: the Proje
 - **Create report** / **Update report** - analyze every replicate, rebuild Combined Analysis, and write the Project PDF report. The label changes depending on whether `<project>_report.pdf` already exists.
 - **Plot editor...** - curate pooled publication figures after a report refresh has created combined faceted data.
 - **AI narrative...** - create an optional Project-level AI narrative from the current Combined Analysis and rebuild the PDF to embed it.
-- **View reports** - open the pooled Project report alongside the per-replicate ones.
+- **View reports** - open the pooled Project report alongside the per-replicate ones: the PDFs in your viewer, and a formatted tab for each in the output panel.
 - **Removed regions...** - declare the tracking regions the experimenter removed, so their flies leave the figures, statistics and summary CSVs.
 - **Script** picker, at the bottom - run the built-in **Report pipeline** or **Standard pipeline**, or saved Project Scripts.
 
@@ -47,7 +47,7 @@ For a custom sequence, use **Edit scripts...** and make a Project Script. Script
 
 After a replicate is loaded:
 
-- **Analyze** runs the loaded experiment's analysis, QC-only task, report build, summary export, or pairwise comparisons. Run Analysis and Create PDF Report ask for optional run notes. The **Outputs** help topic lists every file these write and where it lands; **QC Viewer** covers the per-tracker quality table.
+- **Analyze** runs the loaded experiment's analysis, QC-only task, report build, summary export, or pairwise comparisons. Run Analysis and Create PDF Report ask for optional run notes. When the report finishes, it opens as a formatted tab in the output panel beside the PDF; making it again replaces the tab. The **Outputs** help topic lists every file these write and where it lands; **QC Viewer** covers the per-tracker quality table.
 - **Plots** shows only plots valid for the loaded tracking type. Each plot opens as a static PNG tab in the output area.
 - **Scripts** runs experiment scripts from the loaded replicate's `scripts:` block.
 - **AI** creates an optional AI Summary for the loaded experiment, when an AI provider key is available.

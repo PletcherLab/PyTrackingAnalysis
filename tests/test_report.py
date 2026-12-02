@@ -829,3 +829,96 @@ def test_report_transitions_and_movement_use_free_y(monkeypatch):
     assert by_title["Time in region 1 by phase"] is True
     assert by_title["Transitions by phase"] is False
     assert by_title["Movement by phase"] is False
+
+
+# --------------------------------------------------------------------------
+# The Markdown backend and the Markdown copy beside the PDF
+# --------------------------------------------------------------------------
+
+
+def _png_bytes() -> bytes:
+    import io
+
+    import matplotlib
+
+    matplotlib.use("Agg")
+    from matplotlib.figure import Figure as MplFigure
+
+    fig = MplFigure(figsize=(2, 1))
+    fig.subplots().plot([0, 1], [0, 1])
+    buf = io.BytesIO()
+    fig.savefig(buf, format="png")
+    return buf.getvalue()
+
+
+def test_markdown_backend_is_registered():
+    assert "markdown" in report.available_backends()
+
+
+def test_markdown_backend_headings_paragraphs_tables_figures(tmp_path):
+    r = _sample_report()
+    r.add(m.Heading("Details", level=1))
+    r.add(m.Paragraph("Some prose with a | pipe."))
+    r.add(m.Figure(_png_bytes(), title="Plot A", caption="A caption"))
+    out = tmp_path / "Exp_report.md"
+    assert report.render(r, str(out), backend="markdown") == str(out)
+
+    text = out.read_text(encoding="utf-8")
+    assert text.startswith("# UnitExperiment\n")
+    assert "## Analysis" in text                       # SectionDivider
+    assert "### Details" in text                       # Heading level 1
+    assert "Some prose with a | pipe." in text
+    assert "| Treatment | HighQuality |" in text      # a Markdown table
+    assert "|---|---|" in text
+    assert "❌ chr" in text                             # row level marked
+    assert "```\n" + "a" * 400 in text                 # Preformatted
+    assert "![Plot A](Exp_report_figures/figure_01.png)" in text
+    assert "*A caption*" in text
+    png = tmp_path / "Exp_report_figures" / "figure_01.png"
+    assert png.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
+
+
+def test_markdown_backend_links_a_spaced_folder_name(tmp_path):
+    r = report.Report("T").add(m.Figure(_png_bytes(), title="P"))
+    out = tmp_path / "My Exp_report.md"
+    report.render(r, str(out), backend="markdown")
+    assert "(My%20Exp_report_figures/figure_01.png)" in out.read_text(encoding="utf-8")
+    assert (tmp_path / "My Exp_report_figures" / "figure_01.png").is_file()
+
+
+def test_render_with_markdown_writes_both_beside_each_other(tmp_path):
+    from pytrackinganalysis.report.render import render_with_markdown
+
+    pdf = tmp_path / "Exp_report.pdf"
+    got = render_with_markdown(_sample_report(), str(pdf))
+    assert got == str(pdf)
+    assert pdf.read_bytes()[:5] == b"%PDF-"
+    assert (tmp_path / "Exp_report.md").is_file()
+
+
+def test_markdown_is_still_written_when_the_pdf_fails(tmp_path, monkeypatch, capsys):
+    import importlib
+
+    render_mod = importlib.import_module("pytrackinganalysis.report.render")
+
+    real = render_mod.render
+
+    def _boom(rep, path, backend="reportlab"):
+        if backend == "reportlab":
+            raise RuntimeError("no fonts")
+        return real(rep, path, backend=backend)
+
+    monkeypatch.setattr(render_mod, "render", _boom)
+    pdf = tmp_path / "Exp_report.pdf"
+    got = render_mod.render_with_markdown(_sample_report(), str(pdf))
+    assert got == str(tmp_path / "Exp_report.md")
+    assert not pdf.exists()
+    assert "PDF report failed (no fonts)" in capsys.readouterr().out
+
+
+def test_create_report_writes_pdf_and_markdown_to_the_project_root(tmp_path):
+    exp = _model_exp(tmp_path, facet_cutoffs=[10, 70])
+    out = exp.create_report()
+    md = tmp_path / f"{tmp_path.name}_report.md"
+    assert os.path.exists(out) and md.is_file()
+    assert md.read_text(encoding="utf-8").startswith("# ")

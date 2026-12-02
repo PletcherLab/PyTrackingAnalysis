@@ -271,6 +271,8 @@ def test_project_report_model_and_pdf(tmp_path):
     out = p.create_report()
     assert os.path.basename(out) == "Proj_report.pdf"
     assert open(out, "rb").read(5) == b"%PDF-"
+    ## The Markdown copy is written beside the PDF, from the same model.
+    assert os.path.isfile(os.path.splitext(out)[0] + ".md")
 
 
 def test_ai_narrative_round_trip_and_embed(tmp_path):

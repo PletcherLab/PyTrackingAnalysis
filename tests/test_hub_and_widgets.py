@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import os
+from pathlib import Path
 
 import pandas as pd
 import pytest
@@ -1098,3 +1099,151 @@ def test_a_pdf_report_names_the_app_by_its_official_name(tmp_path):
     assert APP_NAME == "pyTrack"
     assert b"/Author (pyTrack)" in data
     assert b"PyTrackingAnalysis" not in data
+
+
+# --------------------------------------------------------------------------
+# A report opens as a Markdown tab in the dock
+# --------------------------------------------------------------------------
+
+def _report_files(folder, stem="Exp"):
+    """A PDF stand-in and a real Markdown report with one linked figure."""
+    from pytrackinganalysis import report
+    from pytrackinganalysis.report import model as m
+
+    pix = QPixmap(8, 8)
+    pix.fill()
+    png = folder / "fig.png"
+    assert pix.save(str(png), "PNG")
+    rep = report.Report(stem)
+    rep.add(m.Cover(stem, "Tracking Analysis Report"))
+    rep.add(m.Table(["A", "B"], [["1", "2"]], title="T"))
+    rep.add(m.Figure(png.read_bytes(), title="Plot"))
+    pdf = folder / f"{stem}_report.pdf"
+    pdf.write_bytes(b"%PDF-")
+    md = Path(report.render(rep, str(folder / f"{stem}_report.md"), backend="markdown"))
+    return pdf, md
+
+
+def _tab_titles(hub):
+    dock = hub._plot_dock
+    return [dock.tabText(i) for i in range(dock.count())]
+
+
+def test_open_report_tab_shows_the_markdown_and_resolves_images(hub, tmp_path):
+    from pytrackinganalysis.ui import ZoomableMarkdownView
+
+    _pdf, md = _report_files(tmp_path)
+    hub._open_report_tab(md)
+    assert "Exp_report.md" in _tab_titles(hub)
+    view = hub._plot_dock.currentWidget()
+    assert isinstance(view, ZoomableMarkdownView)
+    html = view._browser.toHtml()
+    assert "Tracking Analysis Report" in html and "Exp_report_figures" in html
+    ## The figure resolves relative to the .md, not the working directory.
+    from PyQt6.QtCore import QUrl
+    from PyQt6.QtGui import QTextDocument
+
+    image = view._browser.loadResource(
+        QTextDocument.ResourceType.ImageResource.value,
+        QUrl("Exp_report_figures/figure_01.png"))
+    assert image is not None and not image.isNull()
+
+
+def test_opening_a_report_again_replaces_its_tab(hub, tmp_path):
+    _pdf, md = _report_files(tmp_path)
+    hub._open_report_tab(md)
+    count = hub._plot_dock.count()
+    hub._open_report_tab(md)
+    assert hub._plot_dock.count() == count
+    assert _tab_titles(hub).count("Exp_report.md") == 1
+
+
+def test_a_missing_markdown_logs_a_line_and_opens_nothing(hub, tmp_path):
+    before = hub._plot_dock.count()
+    hub._open_report_tab(tmp_path / "Old_report.md")
+    assert hub._plot_dock.count() == before
+    assert "Old_report.md is missing" in hub._log.toPlainText()
+
+
+def test_report_tab_opens_even_with_tab_suppression_on(hub, tmp_path):
+    hub._chk_suppress_tabs.setChecked(True)
+    _pdf, md = _report_files(tmp_path)
+    hub._open_report_tab(md)
+    assert "Exp_report.md" in _tab_titles(hub)
+
+
+def test_experiment_report_job_opens_a_tab(hub, tmp_path, monkeypatch):
+    pdf, _md = _report_files(tmp_path)
+
+    class _Exp:
+        def create_report(self):
+            return str(pdf)
+
+    hub._exp = _Exp()
+    monkeypatch.setattr(hub, "_prompt_run_notes", lambda exp: None)
+    monkeypatch.setattr(hub, "_spawn_task", lambda name, fn: fn())
+    hub._run_create_report()
+    assert "Exp_report.md" in _tab_titles(hub)
+
+
+def test_run_analysis_job_opens_a_tab(hub, tmp_path, monkeypatch):
+    pdf, _md = _report_files(tmp_path)
+
+    class _Exp:
+        def run_analysis(self):
+            pass
+
+        def create_report(self):
+            return str(pdf)
+
+    hub._exp = _Exp()
+    monkeypatch.setattr(hub, "_prompt_run_notes", lambda exp: None)
+    monkeypatch.setattr(hub, "_spawn_task", lambda name, fn: fn())
+    hub._run_full_analysis()
+    assert "Exp_report.md" in _tab_titles(hub)
+
+
+def test_project_report_job_opens_a_tab(hub, tmp_path, monkeypatch):
+    pdf, _md = _report_files(tmp_path, stem="Proj")
+
+    class _Project:
+        name = "Proj"
+        project_directory = str(tmp_path)
+        experiment_names = ["Rep1"]
+
+        def run_all(self):
+            return []
+
+        def build_combined_analysis(self):
+            return {"written": [], "missing": []}
+
+        def create_report(self):
+            return str(pdf)
+
+    monkeypatch.setattr(hub, "_current_project", lambda: _Project())
+    monkeypatch.setattr(hub, "_spawn_task", lambda name, fn: fn())
+    hub._project_report()
+    assert "Proj_report.md" in _tab_titles(hub)
+
+
+def test_view_reports_opens_a_markdown_tab_for_each_report(hub, tmp_path, monkeypatch):
+    proj_pdf, _ = _report_files(tmp_path, stem="Proj")
+    rep_dir = tmp_path / "Rep1"
+    rep_dir.mkdir()
+    rep_pdf, _ = _report_files(rep_dir, stem="Rep1")
+
+    class _Project:
+        name = "Proj"
+        project_directory = str(tmp_path)
+        experiment_names = ["Rep1"]
+
+        def experiment_dir(self, name):
+            return str(rep_dir)
+
+    opened = []
+    monkeypatch.setattr(hub, "_current_project", lambda: _Project())
+    monkeypatch.setattr(hub, "_open_pdf", lambda p: opened.append(p) or True)
+    hub._project_view_reports()
+    assert opened == [proj_pdf, rep_pdf]               # the PDFs still open
+    titles = _tab_titles(hub)
+    assert "Proj_report.md" in titles and "Rep1_report.md" in titles

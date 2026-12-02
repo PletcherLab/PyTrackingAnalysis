@@ -18,7 +18,7 @@ For one loaded replicate, results are written relative to that Experiment Direct
 - `*_Notes.txt` - optional run notes entered from the Hub.
 - `*_AI_Summary.txt` - optional experiment AI Summary; deleted by the next `run_analysis()`.
 
-The experiment PDF report, `<experiment>_report.pdf`, is written to the Experiment Directory root beside `tracking_config.yaml`. With only one treatment, its statistics are a **Tests against indifference** table: mean, indifference value, difference and p-value for PI and Percentage in each phase. A Valence report's tables lead with the permutation (or sign-flip) p, which alone decides **Significant**, and start with a sentence naming any Directional Hypotheses.
+The experiment PDF report, `<experiment>_report.pdf`, is written to the Experiment Directory root beside `tracking_config.yaml`, with a Markdown copy of the same report, `<experiment>_report.md`, and its figures in `<experiment>_report_figures/`. The Hub shows the Markdown copy as a tab in its output panel when the report finishes; it is still written if the PDF cannot be. With only one treatment, its statistics are a **Tests against indifference** table: mean, indifference value, difference and p-value for PI and Percentage in each phase. A Valence report's tables lead with the permutation (or sign-flip) p, which alone decides **Significant**, and start with a sentence naming any Directional Hypotheses.
 
 ### `qc/`
 
@@ -37,7 +37,7 @@ Project-level outputs are written at the Project root. `<project>` is the Projec
 - `analysis/<project>_AI_Summary.txt` - optional Project AI narrative; deleted by the next Combined Analysis build and then recreated by **AI narrative...** when requested.
 - `plot_specs.yaml` - Plot Editor specs and styles.
 - `figures/*.svg` and `figures/*.pdf` - pooled publication figures.
-- `<project>_report.pdf` - Project Report with pooled figures, statistics (a **Tests against indifference** table, with pooled and mixed-model p, when there is only one treatment), replicate summary, and any saved AI narrative. In the Hub, **Create report** / **Update report** refreshes all replicate analyses, rebuilds Combined Analysis, and then writes this PDF.
+- `<project>_report.pdf` - Project Report with pooled figures, statistics (a **Tests against indifference** table, with pooled and mixed-model p, when there is only one treatment), replicate summary, and any saved AI narrative. In the Hub, **Create report** / **Update report** refreshes all replicate analyses, rebuilds Combined Analysis, and then writes this PDF, a Markdown copy beside it (`<project>_report.md`, figures in `<project>_report_figures/`), and shows the copy as a tab in the output panel.
 
 ## Batch outputs
 

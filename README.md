@@ -134,7 +134,8 @@ from pytrackinganalysis.Experiment import Experiment
 
 exp = Experiment("/path/to/MyExperiment/")
 exp.run_analysis()      # summary → QC → CSVs → statistics → plots
-exp.create_report()     # multi-page PDF beside tracking_config.yaml
+exp.create_report()     # multi-page PDF beside tracking_config.yaml,
+                        # with a Markdown copy (<name>_report.md) next to it
 
 # Or the same fixed pipeline over every experiment under a parent folder:
 from pytrackinganalysis.Experiment import batch_analyze

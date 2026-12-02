@@ -32,7 +32,7 @@ Use the other Project actions around that full refresh:
 
 - **Plot editor...** - open the Project-level publication figure editor after a report refresh has created combined faceted data. Edits are saved to `plot_specs.yaml` as you make them; click **Update report** to rebuild the PDF with them.
 - **AI narrative...** - write a Project AI narrative from the current Combined Analysis and rebuild the Project report so the narrative is embedded. The prose is also saved as `analysis/ai_narrative.md` for later searching.
-- **View reports** - open the Project report and every per-replicate report at once, each handed to your desktop's PDF viewer. Enabled only when both kinds exist; the tooltip says which half is missing when it does not.
+- **View reports** - open the Project report and every per-replicate report at once, each PDF handed to your desktop's PDF viewer, and each one's Markdown copy opened as a tab in the output panel (a report made before the Markdown copy existed logs a line and opens no tab). Enabled only when both kinds exist; the tooltip says which half is missing when it does not.
 - **Removed regions...** - declare tracking regions to leave out of the analysis. See below.
 
 Every file this sequence writes - per-replicate `analysis/`, the Project's own `analysis/`, `figures/`, and both kinds of PDF - is listed in the **Outputs** help topic.
