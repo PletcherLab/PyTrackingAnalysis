@@ -471,7 +471,7 @@ the rig — 36 regions for Arena Max (with the first 18 X-flipped) or 24 for
 Colosseum, plus the Light/NoLight aliases. You then assign each region's
 treatment (already done for you when the design has only one — §4.2) and drop
 the DTrack export into `data/`. You can also pick the
-Experiment Type from the dropdown at the top of the Config Editor's **Global**
+Experiment Type from the dropdown on the Config Editor's **Design**
 tab. See `docs/adr/0001` and `0002`.
 
 #### 4.1.1 Paired Open Field
@@ -1218,10 +1218,32 @@ matplotlib's cache is now cleared automatically every time the Hub closes.
 
 ### 5.3 Config Editor (`pytrack-config`)
 
-Structured editor for `tracking_config.yaml` with four tabs wrapped in a Card:
+Structured editor for `tracking_config.yaml` with five tabs wrapped in a Card.
+It opens on **About**:
 
-- **Global** — drop-downs for `tracking_type` and `tracking_rig`; a table for
-  experimental-design factors; optional facet cutoffs; the type's quality
+- **About** — what the recording is (`about:`, §4.8), in three cards.
+  *About this recording*: title (with a count against the 60 characters that
+  fit a list), purpose, experimenter, series, and `run`, which is shown greyed
+  when the file has one and cannot be typed; **Start from another
+  recording…** asks for another recording's `tracking_config.yaml` and fills
+  in what replicates share — experimenter, series, organism, sex, age at
+  start, protocol, and the kinds and meanings of the factors and levels this
+  config declares.  Your title, purpose and notes are left as they are, and
+  nothing is saved until you save.  *The flies*: organism, sex and age at
+  start.  Sex is one of **female**, **male** or **mixed** (click the chosen
+  one again to clear it): saved as a one-word list such as `sex: [female]`,
+  and a file that lists more than one sex reads as mixed, as does a design
+  with a factor of kind `sex`.  *Protocol and notes*.
+- **Design** — the *Experiment* card (Experiment type, Tracking type and
+  Tracking rig, with the type's summary line); the *Design factors* card, one
+  table of Factor, **Kind** and Levels (comma-separated) with **Add factor**,
+  **Remove**, **Move up** and **Move down**; and the *What each level means*
+  card, a row for each declared level with its meaning.  What you typed is
+  kept while the factors change.  Rename a level and its row goes — its
+  meaning is no longer written — while the others stay; rename it back and it
+  is as it was.  A level the file describes but the design does not declare
+  has no row: it is kept as it is, and saving notes that it is undeclared.
+- **Global** — the data folder; optional facet cutoffs; the type's quality
   criteria (`min_transitions`, `min_movement`, `min_valid_fraction`); text
   fields for each parameter override; and, for a pairwise tracking type, a
   **Pairwise analysis** section with every setting of §4.1.1 (a counter shows
@@ -1234,22 +1256,6 @@ Structured editor for `tracking_config.yaml` with four tabs wrapped in a Card:
   start blank, or already assigned when the design admits only one
   treatment (§4.2).
 - **Counting regions** — treatment label → DTrack aliases.
-- **About** — what the recording is (`about:`, §4.8): title (with a count
-  against the 60 characters that fit a list), purpose, experimenter, series,
-  organism, sex, age at start, protocol and notes.  `run` is shown when the
-  file has one and cannot be typed.  Below them, each design factor has a
-  **kind** and each declared level a row for **what it means**; the rows
-  follow the factors on the Global tab, and what you typed is kept while the
-  factors change.  Rename a level there and its row here goes — its meaning
-  is no longer written — while the others stay; rename it back and it is as
-  it was.  A level the file describes but the design does not declare has no
-  row: it is kept as it is, and saving notes that it is undeclared.
-  **Start from another recording…** asks for another recording's
-  `tracking_config.yaml` and fills in what replicates share — experimenter,
-  series, organism, sex, age at start, protocol, and the kinds and meanings
-  of the factors and levels this config declares.  Your title, purpose and
-  notes are left as they are, and nothing is saved until you save.
-
 An amber `●` dirty indicator beside the file path surfaces unsaved edits.
 
 **If the file changed on disk.**  Another program can write a config while

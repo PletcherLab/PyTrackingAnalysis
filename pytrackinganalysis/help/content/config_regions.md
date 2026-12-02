@@ -8,7 +8,7 @@ Each row is one tracking region, such as a tube or well. Region names usually fo
 
 For each row:
 
-- Pick one level for every design factor from the **Global** tab. A region left blank is unassigned: its flies are left out of statistics and figures, with a warning, rather than grouped as a blank treatment.
+- Pick one level for every design factor from the **Design** tab. A region left blank is unassigned: its flies are left out of statistics and figures, with a warning, rather than grouped as a blank treatment.
 - Set **X multiplier** and **Y multiplier** to `1` or `-1` when a mirrored arena needs its coordinates flipped.
 - Tick **Removed** to leave every fly in the region out of the analysis - a death, an escape, an empty well - and say why under **Reason** (blank is saved as `Undefined`). These two columns are not part of the config: **Save** writes them to `removed_regions.yaml` in the replicate's folder, and the line under the table says which file. A removed region with no row (deleted, renamed, or never in the design) is kept and listed there. See **Removed regions**.
 - **Delete selected** deletes rows from the config. It does not remove anyone from the analysis; that is the **Removed** column.
