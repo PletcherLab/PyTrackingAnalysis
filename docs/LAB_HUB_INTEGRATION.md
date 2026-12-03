@@ -41,9 +41,9 @@ Window, Lookup, Handover, Current Person, Lab Data Store, Wizard) are defined in
   sections, their Projects and results) when a person files a recording or a Project. It
   writes small member files into an analysis folder, which the analysis apps then read.
   Those files are the **data contract** between LabData and each analysis app.
-- **The analysis apps** (pyFLIC, pyTrack, pySurv, and pyEggs once it exists) never import,
-  call or name LabData in code that runs. They must keep working for other labs, with no
-  Lab Hub and no LabData.
+- **The analysis apps** (pyFLIC, pyTrack, pySurv and pyEggs) never import, call or name
+  LabData in code that runs. They must keep working for other labs, with no Lab Hub and
+  no LabData.
 
 ## The hard rules
 
@@ -95,10 +95,10 @@ usually with no test failing in this repository.
    - Identifiers never change for the name's sake: the repository, the commands, the Python
      package, file names, column names, record fields and keys.
 6. **Carry no copy of another Lab App.** Never add another lab app as a dependency, import
-   one, or vendor its code. The three analysis apps share one small module, `handover.py`,
-   and a few others. pyFLIC's `handover.py` is the original. pySurv lists its copies in
-   `MIRRORED.md`; pyTrack's are pinned by its mirror tests (`tests/*_mirror.py`). Keep the
-   copies in step.
+   one, or vendor its code. The four analysis apps share one small module, `handover.py`,
+   and a few others. pyFLIC's `handover.py` is the original. pySurv and pyEggs list their
+   copies in `MIRRORED.md`; pyTrack's are pinned by its mirror tests (`tests/*_mirror.py`).
+   Keep the copies in step.
 7. **Treat the data contract with LabData as shared.** The files LabData reads from this
    app, and the files it writes for this app to read, are listed in the section for this
    app below and specified in `../labdata_project/specs/SOURCE_FORMATS.md`. Change their
@@ -157,8 +157,11 @@ Build none of these unasked, and avoid choices that would block them.
   - an `analyses` Lookup listing a person's analyses;
   - its version from git, and a `version` Lookup;
   - opening its window on a folder or an analysis.
-- **pyEggs**: a planned analysis app. It holds a place on the Lab Hub's cards (an egg on
-  orange) and will follow every rule here once it has a `labapp.toml`.
+- **What LabData still owes pyEggs** (Part 5 of the same file, being built in LabData since
+  2026-12-02): filing eggsactly's export for pyEggs (format `/2`, `eggs_config.yaml`) with
+  its `pyeggs_config.yaml`; pyEggs analyses, whose members hold `egg_member.yaml`; and
+  filing a pyEggs Project. Until each is built, the pyEggs Wizards' steps in LabData say,
+  at the top of their pages, that they wait.
 
 ## Where the Lab Hub's side is
 
@@ -171,7 +174,7 @@ Build none of these unasked, and avoid choices that would block them.
 | Opening a Window, putting a Lookup | `src/labhub/runner.py` |
 | Reading LabData's people and analyses | `src/labhub/people.py`, `src/labhub/tasks.py` |
 | Reading a version | `src/labhub/versions.py` |
-| The Wizards' steps | `src/labhub/wizards/` (`flic_*`, `track_*`, `surv_*`) |
+| The Wizards' steps | `src/labhub/wizards/` (`flic_*`, `track_*`, `surv_*`, `egg_*`) |
 | The Wizards' help topics | `src/labhub/help/content/wizard-*.md` |
 | What the Lab Hub asked of LabData | `docs/requests/labdata.md` |
 | Why it is built this way | `docs/adr/` |
