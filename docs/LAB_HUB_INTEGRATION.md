@@ -157,11 +157,6 @@ Build none of these unasked, and avoid choices that would block them.
   - an `analyses` Lookup listing a person's analyses;
   - its version from git, and a `version` Lookup;
   - opening its window on a folder or an analysis.
-- **What LabData still owes pyEggs** (Part 5 of the same file, being built in LabData since
-  2026-12-02): filing eggsactly's export for pyEggs (format `/2`, `eggs_config.yaml`) with
-  its `pyeggs_config.yaml`; pyEggs analyses, whose members hold `egg_member.yaml`; and
-  filing a pyEggs Project. Until each is built, the pyEggs Wizards' steps in LabData say,
-  at the top of their pages, that they wait.
 
 ## Where the Lab Hub's side is
 
