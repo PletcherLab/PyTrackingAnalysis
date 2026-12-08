@@ -31,9 +31,10 @@ def hub(qapp):  # noqa: F811
 
 
 #: Every tile, in ribbon order: the strip's three container tiles, then the
-#: sub-strip's four experiment-level tiles (ADR-0012).
+#: sub-strip's five experiment-level tiles (ADR-0012; QC joined them
+#: 2026-12-08).
 CONTAINER_TILES = ["batch", "project", "experiment"]
-SUBTILES = ["analyze", "plots", "scripts", "ai"]
+SUBTILES = ["analyze", "qc", "plots", "scripts", "ai"]
 TILE_ORDER = CONTAINER_TILES + SUBTILES
 
 
@@ -110,7 +111,7 @@ def test_ribbon_has_three_container_tiles_over_four_sub_tiles(hub):
     assert [strip.itemAt(i).widget() for i in range(3)] == \
         [hub._tiles[k] for k in CONTAINER_TILES]
     sub = hub._sub_strip.layout()
-    assert [sub.itemAt(i).widget() for i in range(4)] == \
+    assert [sub.itemAt(i).widget() for i in range(len(SUBTILES))] == \
         [hub._tiles[k] for k in SUBTILES]
     # The output dock owns nearly the full window width under the strip.
     assert hub._plot_dock.width() > hub.width() - 80
@@ -516,6 +517,52 @@ def test_panels_open_one_at_a_time_and_toggle(hub, qapp):
     hub._toggle_panel("analyze")              # toggling the open one closes
     assert hub._open_panel_key is None
     assert not hub._panels["analyze"].isVisible()
+
+
+def test_qc_tile_opens_the_qc_viewer_on_the_loaded_experiment(
+        hub, qapp, tmp_path, monkeypatch):
+    """QC has a tile of its own (user request 2026-12-08): the QC Viewer
+    opens on the loaded experiment at any time, analysed or not, for every
+    tracking type, and Run QC moved there from the Analyze card."""
+    launched: list[tuple] = []
+    monkeypatch.setattr(hub, "_launch_subapp",
+                        lambda app, **k: launched.append((app, k)))
+
+    tile, card = hub._tiles["qc"], hub._cards["qc"]
+    assert tile.is_dimmed() and card.is_dimmed()
+    assert not hub._btn_open_qc_viewer.isEnabled()
+    assert not hub._btn_run_qc.isEnabled()
+    assert hub._btn_run_qc in card.findChildren(type(hub._btn_run_qc))
+    assert hub._btn_run_qc not in hub._cards["analyze"].findChildren(
+        type(hub._btn_run_qc))
+
+    rep = tmp_path / "Rep1"
+    (rep / "qc").mkdir(parents=True)
+    (rep / "qc" / "Rep1_qc_tracks.png").write_bytes(b"")
+    hub._project_dir = tmp_path               # the selection stays on the Project
+    hub._exp = _fake_exp("Rep1", tracking="DDROPTRACKER")
+    hub._exp.project_directory = str(rep)
+    hub._exp.qc_path = str(rep / "qc") + "/"
+    hub._on_experiment_ready()
+    qapp.processEvents()
+
+    assert not tile.is_dimmed() and not card.is_dimmed()
+    assert "1 QC plot(s)" in tile.summary_text()
+    assert hub._btn_open_qc_viewer.isEnabled()
+    hub._toggle_panel("qc")
+    qapp.processEvents()
+    assert hub._open_panel_key == "qc"
+    assert hub._panels["qc"].isVisible()
+    hub._btn_open_qc_viewer.click()
+    assert launched == [("qc", {"directory": str(rep)})]
+
+    hub._set_busy(True)
+    assert not hub._btn_open_qc_viewer.isEnabled()
+    hub._set_busy(False)
+    assert hub._btn_open_qc_viewer.isEnabled()
+    hub._unload_experiment()
+    assert not hub._btn_open_qc_viewer.isEnabled()
+    assert tile.is_dimmed()
 
 
 def test_ai_tile_opens_ai_panel(hub):

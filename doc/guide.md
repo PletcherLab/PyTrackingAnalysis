@@ -1166,8 +1166,8 @@ tiles, one per level of the containment hierarchy:
 **Batch · Project · Experiment**
 — with the **output area at full width** underneath. Batch and Project work
 on containers (a Batch or a Project); **Experiment** is the loaded replicate,
-and **clicking it expands a second row of four sub-tiles** beneath it —
-**Analyze · Plots · Scripts · AI** — the tools that act on that experiment.
+and **clicking it expands a second row of five sub-tiles** beneath it —
+**Analyze · QC · Plots · Scripts · AI** — the tools that act on that experiment.
 Clicking Experiment again folds them away — so does choosing Batch or
 Project, or clicking into the output area: the expanded row counts as the
 one open thing. The sub-tiles are title-only chips (their status is in the
@@ -1188,7 +1188,7 @@ never dimmed — the two entry points are always available, and say their
 state in words ("no project - open or create one") rather than by greying.
 **Experiment** is the one exception the other way: with nothing loaded it is
 dimmed *and* inert, because it holds no fix — its hint says where the fix is
-("double-click a replicate in Project"). The four sub-tiles dim together
+("double-click a replicate in Project"). The five sub-tiles dim together
 until a replicate is loaded.
 
 The Hub is **Project-first** (`docs/adr/0008`): an experiment is loaded only
@@ -1251,7 +1251,8 @@ The panels:
     an experiment. A replicate with no analysis yet runs QC as it loads, opens
     the QC viewer, and lands in the Analyze panel; an already-analyzed one is
     loaded as it is — no QC re-run, no QC viewer — and its Experiment group
-    opens, where **Run QC** and **Run Analysis** redo either on request), and
+    opens, where the **QC** tile opens its QC viewer and **Run QC** and **Run
+    Analysis** redo either on request), and
     the same three cases one
     level down — **Create experiment…** (the replicate does not exist; it is
     scaffolded from the project design and only its name is asked for),
@@ -1273,11 +1274,17 @@ The panels:
     pipeline** are always available).
 - **Analyze** — a **Faceted** checkbox (its label shows the configured
   cutoffs, and the buttons it applies to gain a `(facet)` suffix while it is
-  on) over **Run Analysis**, **Run QC only**, **Create PDF Report**,
+  on) over **Run Analysis**, **Create PDF Report**,
   **Summarize** and **Run pairwise comparisons** for the loaded experiment.
   Run Analysis and Create PDF Report ask for optional run notes.  All tasks run
   on a background thread; stdout/stderr streams to the **Output** tab in real
   time.
+- **QC** — **Open QC Viewer** opens the QC Viewer (§5.4) on the loaded
+  experiment, analyzed or not, for every tracking type; **Run QC** runs the
+  quality checks again and rewrites its `qc/` folder.  The tile's tooltip
+  says how many QC plots that folder holds.  (Before 2026-12-08 the viewer
+  opened only by itself, after a load that ran QC, and Run QC was **Run QC
+  only** on the Analyze card.)
 - **Plots** — dynamically populated with the faceted plots valid for the loaded
   tracking type (`plot_pi_facet`, `plot_totaldistance_facet`, etc.).  Each click
   adds a new tab to the PlotDock, rendered as a static PNG.
@@ -1404,6 +1411,10 @@ the two-level Project scripting model (§8.3) — lives in
 ---
 
 ### 5.4 QC Viewer (`pytrack-qc`)
+
+The Hub opens it after loading a replicate that has not been analyzed, and the
+**QC** tile's **Open QC Viewer** opens it on the loaded replicate at any time;
+`pytrack-qc /path/to/ExperimentDirectory` opens it outside the Hub.
 
 - Left pane — **Trackers** table with columns `Tracker, HighQuality, NotFound,
   Indiscernible, StartMinutes, EndMinutes`. Rows tint green, yellow, or red
@@ -2101,7 +2112,9 @@ region can be removed where you are already looking at it (ADR-0021):
   config; it never removes a fly from the analysis.  This is also the window a
   standalone experiment, which the Hub cannot load, has for its removals.
 - **QC Viewer → Removed regions**, under the trackers table.  One row per
-  region of the config, with the number of flies the recording has in it
+  region of the config (for a DDrop Experiment, whose config names no
+  tracking regions, one per tube the recording has), with the number of
+  flies the recording has in it
   (`no data` for an empty well).  Selecting a tracker selects its region.
   **Save removed regions** writes the file and re-filters the loaded
   experiment.  Closing or reloading with unsaved ticks asks first.  The

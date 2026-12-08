@@ -4,6 +4,14 @@ Amends ADR-0007 (the strip's tile set and widths) and ADR-0008 (which
 removed the Experiment tile). The Experiment *panel* stays gone; what
 returns is a tile with no panel of its own.
 
+**Amended 2026-12-08:** a fifth sub-tile, **QC**, sits between Analyze and
+Plots: Analyze · QC · Plots · Scripts · AI. Its panel opens the QC Viewer
+on the loaded experiment at any time (before, the viewer opened only by
+itself, after a load that ran QC, so an analysed replicate had no way to
+it), and Run QC moved there from the Analyze card. The other Lab Apps give
+QC a place of its own; pyTrack's QC was still one button among Analyze's.
+Five compact tiles at their maximum still fit beside the indent at 1366px.
+
 ## Context
 
 ADR-0008 made the Hub Project-first and dropped the Experiment tile, leaving

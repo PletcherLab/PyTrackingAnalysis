@@ -194,9 +194,10 @@ class _ReportRelay(QObject):
 class HubWindow(QMainWindow):
     """The Analysis Hub main window."""
 
-    #: The four tiles the Experiment tile expands into (ADR-0012). Their
-    #: panels anchor under the sub-strip, so opening one expands it.
-    _EXPERIMENT_SUBTILES = ("analyze", "plots", "scripts", "ai")
+    #: The five tiles the Experiment tile expands into (ADR-0012; QC joined
+    #: them 2026-12-08). Their panels anchor under the sub-strip, so opening
+    #: one expands it.
+    _EXPERIMENT_SUBTILES = ("analyze", "qc", "plots", "scripts", "ai")
     #: The sub-strip's fixed height: one compact tile plus its bottom margin.
     _SUB_STRIP_HEIGHT = StatusTile.COMPACT_HEIGHT + 8
 
@@ -330,6 +331,7 @@ class HubWindow(QMainWindow):
         sub_lay.setSpacing(2)
         for key, title, icon_name, cat in (
             ("analyze", "Analyze", "basic", Category.ANALYZE),
+            ("qc", "QC", "quality", Category.QC),
             ("plots", "Plots", "plots", Category.PLOTS),
             ("scripts", "Scripts", "scripts", Category.SCRIPTS),
             ("ai", "AI", "ai", Category.AI),
@@ -378,6 +380,7 @@ class HubWindow(QMainWindow):
         self._build_experiments_card()
         self._build_project_view_card()
         self._build_analyze_card()
+        self._build_qc_card()
         self._build_plots_card()
         self._build_scripts_card()
         self._build_ai_card()
@@ -394,6 +397,7 @@ class HubWindow(QMainWindow):
             ## 2026-08-29 — the 440–500px panels stretched every button to
             ## twice what it said).
             "analyze": (310, ["analyze"]),
+            "qc": (260, ["qc"]),
             "plots": (260, ["plots"]),
             "scripts": (390, ["scripts"]),
             "ai": (270, ["ai"]),
@@ -558,7 +562,7 @@ class HubWindow(QMainWindow):
         card = Card(
             "Analyze",
             category=Category.ANALYZE,
-            subtitle="Summaries, QC, stats, and PDF reports.",
+            subtitle="Summaries, stats, and PDF reports.",
             icon_name="basic",
         )
         card.add_title_widget(
@@ -588,11 +592,6 @@ class HubWindow(QMainWindow):
         )
         self._btn_run_analysis.clicked.connect(self._run_full_analysis)
 
-        self._btn_run_qc = ActionButton(
-            "Run QC only", Category.QC, icon_name="quality"
-        )
-        self._btn_run_qc.clicked.connect(self._run_qc_only)
-
         self._btn_create_report = ActionButton(
             "Create PDF Report", Category.ANALYZE, icon_name="report"
         )
@@ -612,7 +611,6 @@ class HubWindow(QMainWindow):
 
         for btn in (
             self._btn_run_analysis,
-            self._btn_run_qc,
             self._btn_create_report,
             self._btn_summarize,
             self._btn_pairwise,
@@ -622,6 +620,59 @@ class HubWindow(QMainWindow):
 
         self._cards["analyze"] = card
         self._cards_lay.addWidget(card)
+
+    # ---------------- QC card ----------------
+
+    def _build_qc_card(self) -> None:
+        """The loaded experiment's quality checks, for every tracking type.
+
+        The QC Viewer used to open only by itself, after a load that ran QC,
+        so an analysed replicate had no way to it (user request 2026-12-08:
+        the other Lab Apps give QC a tile of its own). It opens here on
+        whatever is loaded, at any time; Run QC (formerly "Run QC only", on
+        the Analyze card) writes the qc/ folder it shows."""
+        card = Card(
+            "QC",
+            category=Category.QC,
+            subtitle="Tracks, quality checks and removed regions.",
+            icon_name="quality",
+        )
+        card.add_title_widget(
+            HelpButton("qc_overview", tooltip="QC Viewer")
+        )
+        self._btn_open_qc_viewer = ActionButton(
+            "Open QC Viewer", Category.QC, icon_name="quality", primary=True
+        )
+        self._btn_open_qc_viewer.setToolTip(
+            "Open the QC Viewer on the loaded experiment: each tracking "
+            "region's track and quality, the QC plots, and the Removed "
+            "regions card."
+        )
+        self._btn_open_qc_viewer.clicked.connect(self._open_qc_viewer)
+
+        self._btn_run_qc = ActionButton(
+            "Run QC", Category.QC, icon_name="quality"
+        )
+        self._btn_run_qc.setToolTip(
+            "Run the quality checks again and rewrite the experiment's qc/ "
+            "folder. Run Analysis runs them too."
+        )
+        self._btn_run_qc.clicked.connect(self._run_qc_only)
+
+        for btn in (self._btn_open_qc_viewer, self._btn_run_qc):
+            card.add_body(btn)
+            btn.setEnabled(False)
+
+        self._cards["qc"] = card
+        self._cards_lay.addWidget(card)
+
+    def _open_qc_viewer(self) -> None:
+        """Open the QC Viewer on the loaded experiment, never on the selected
+        Project (which is what the bare launch would pass)."""
+        directory = self._experiment_dir()
+        if directory is None:
+            return
+        self._launch_subapp("qc", directory=str(directory))
 
     # ---------------- Plots card ----------------
 
@@ -1212,8 +1263,9 @@ class HubWindow(QMainWindow):
         ## selection stays on the Project — only the loaded experiment moves.
         ## An analyzed replicate loads as it is — no QC re-run, no QC viewer
         ## — and its Experiment group opens, where Run QC / Run Analysis wait
-        ## for anyone who wants them redone (user feedback 2026-08-29). An
-        ## unanalyzed one still gets Load + QC, the QC viewer, and Analyze.
+        ## for anyone who wants them redone (user feedback 2026-08-29), and
+        ## the QC tile opens its QC viewer (2026-12-08). An unanalyzed one
+        ## still gets Load + QC, the QC viewer, and Analyze.
         analyzed = self._replicate_is_analyzed(name)
         if self._load_experiment(target, run_qc=not analyzed,
                                  reveal="group" if analyzed else "analyze"):
@@ -2621,6 +2673,7 @@ class HubWindow(QMainWindow):
         loaded = self._exp is not None
         for key, ready in (
             ("analyze", loaded),
+            ("qc", loaded),
             ("plots", loaded),
             ("scripts", loaded and bool(getattr(self, "_scripts", []))),
             ("ai", loaded and self._ai_available),
@@ -2873,6 +2926,21 @@ class HubWindow(QMainWindow):
         else:
             facet = "faceted" if self._facet_checkbox.isChecked() else "flat"
             tile.set_summary(["ready", facet])
+            tile.set_dimmed(False)
+
+        # QC tile. Says whether the qc/ folder has anything for the viewer's
+        # plot tabs; the tracks and the Removed regions card need none.
+        tile = tiles["qc"]
+        if self._exp is None:
+            tile.set_summary(["load an experiment first"])
+            tile.set_dimmed(True)
+        else:
+            qc_dir = getattr(self._exp, "qc_path", None)
+            n_plots = (len(list(Path(qc_dir).glob("*_qc_*.png")))
+                       if qc_dir and Path(qc_dir).is_dir() else 0)
+            tile.set_summary(["ready",
+                              f"{n_plots} QC plot(s)" if n_plots
+                              else "no QC plots yet: Run QC"])
             tile.set_dimmed(False)
 
         # Plots tile.
@@ -3174,8 +3242,8 @@ class HubWindow(QMainWindow):
                 exp.run_qc()
                 return f"Loaded experiment and ran QC ({project_dir})."
             return (f"Loaded experiment ({project_dir}) — already analyzed, "
-                    "QC not re-run; Run QC / Run Analysis in the Experiment "
-                    "group redo it.")
+                    "QC not re-run; the QC tile opens its QC Viewer, and "
+                    "Run QC / Run Analysis redo it.")
 
         def _on_ok(msg: str) -> None:
             if result_holder:
@@ -3214,6 +3282,7 @@ class HubWindow(QMainWindow):
         for btn in (
             self._btn_run_analysis,
             self._btn_run_qc,
+            self._btn_open_qc_viewer,
             self._btn_create_report,
             self._btn_summarize,
             self._btn_pairwise,
@@ -3693,6 +3762,7 @@ class HubWindow(QMainWindow):
         for btn in (
             self._btn_run_analysis,
             self._btn_run_qc,
+            self._btn_open_qc_viewer,
             self._btn_create_report,
             self._btn_summarize,
             self._btn_pairwise,

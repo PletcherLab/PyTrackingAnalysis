@@ -271,8 +271,8 @@ top — three wide **container tiles** (Batch · Project · Experiment, one per
 level of the hierarchy; each shows only live status, with a **status
 readout** filling the strip to their right: the loaded project and
 experiment in words) and, when the Experiment tile is expanded, a
-**sub-strip** of four **sub-tiles** beneath it (Analyze · Plots · Scripts ·
-AI — the tools that act on the loaded experiment; ADR-0012) — and a
+**sub-strip** of five **sub-tiles** beneath it (Analyze · QC · Plots ·
+Scripts · AI — the tools that act on the loaded experiment; ADR-0012) — and a
 full-width output/plots area below. All controls live in a tile's
 **anchored panel** under the ribbon's last row (one open at a time; a
 running task greys the cards in place rather than closing the panel).
