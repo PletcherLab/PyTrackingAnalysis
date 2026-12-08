@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from .base import ExperimentType
 from .custom import CustomExperimentType
+from .ddrop import DDropExperimentType
 from .paired_open_field import PairedOpenFieldExperimentType
 from .valence import ValenceExperimentType
 
@@ -15,6 +16,7 @@ _REGISTRY: dict[str, type[ExperimentType]] = {
     CustomExperimentType.name.lower(): CustomExperimentType,
     ValenceExperimentType.name.lower(): ValenceExperimentType,
     PairedOpenFieldExperimentType.name.lower(): PairedOpenFieldExperimentType,
+    DDropExperimentType.name.lower(): DDropExperimentType,
 }
 
 

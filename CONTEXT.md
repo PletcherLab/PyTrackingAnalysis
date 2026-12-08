@@ -362,7 +362,7 @@ analyzed replicates. The Script Editor flags them for cleanup.
 _Avoid_: deprecated action, legacy step
 
 **Experiment Type**:
-A named bundle (e.g. Valence, Paired Open Field) that selects one Tracking Type and constrains the
+A named bundle (e.g. Valence, Paired Open Field, DDrop) that selects one Tracking Type and constrains the
 rest of an experiment — the allowed rigs, the facets, the required counting
 regions, the set of analyses that run, and the report produced. It is the
 top-level thing a scientist chooses; everything else is derived or constrained
@@ -581,6 +581,37 @@ minutes stay within one body length of their median (99th percentile, so a
 glitch frame cannot clear it). Never removes — death is an observation,
 declared as a Removed Region once the experimenter confirms it (ADR-0010).
 _Avoid_: dead fly (unconfirmed), immobility exclusion
+
+**DDrop Experiment**:
+The third Experiment Type (`experiment_type: DDrop`): negative geotaxis. A
+chamber of vertical tubes, one fly per tube (each tube a tracking region),
+is knocked down and filmed while the flies climb. A DDrop tracker on the
+DDrop rig (0.079 mm/pixel, overridable); no phases — `observation_seconds`
+(default 15) sets how much of each Trial is measured and
+`checkpoint_seconds` (default 3) the climb checkpoints. Every result counts
+flies, each fly's Trials averaged; `AvgSpeed` is the primary metric for now
+(ADR-0022).
+_Avoid_: climbing assay, RING (a different apparatus), geotaxis experiment
+
+**Trial**:
+One drop of a DDrop chamber, recorded as its own data file
+`<name>_Data_<N>.csv`; N is the trial number the design maps by. Trials are
+numbered 1, 2, 3, ... — a gap is reported, never refused. A tube in a Trial
+gets its region's treatment and a fly of its own unless the config's
+`trials:` section names them; one Trial holds many tubes, so a Trial is not
+a Replicate (one recording folder, all its Trials, is) (ADR-0022).
+_Avoid_: run (LabData's word for a recording), drop file, replicate
+
+**DDrop Fly**:
+The unit of a DDrop Experiment: one fly, dropped in one or more Trials. The
+design's `fly:` id ties a tube's Trials together — the same id in several
+Trials is the same fly dropped again, which must keep one treatment and one
+tube per Trial. The summary CSV holds one row per fly (`Fly_<id>`); every
+tube of every Trial is in `_Summary_PerTrial.csv`, which nothing statistical
+reads. A Trial in which the fly was first seen above 25% of the tube
+(**Started High**) was not a knock-down: its latencies are left out of the
+fly's average (ADR-0022).
+_Avoid_: tube (the tracking region), animal
 
 **Metric Tier**:
 Which of three roles a summary measure plays in a Tracking Type's

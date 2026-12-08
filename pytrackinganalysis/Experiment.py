@@ -10,6 +10,7 @@ import pandas as pd
 import yaml
 from . import Parameters
 from . import Arena
+from . import ddrop
 from . import config_validation
 from . import experiment_types
 from . import io_utils
@@ -29,6 +30,8 @@ _PARAMETER_KEYS = {
     ## Pair proximity and open-field measures (ADR-0014, ADR-0015).
     'merge_distance_mm', 'encounter_hysteresis_mm', 'encounter_gap_s',
     'encounter_min_s', 'wall_zone_mm', 'fly_length_mm', 'fly_width_mm',
+    ## A DDrop trial's analysed seconds and climb checkpoints (ADR-0022).
+    'observation_seconds', 'checkpoint_seconds',
 }
 
 logger = logging.getLogger(__name__)
@@ -38,13 +41,16 @@ _TRACKING_TYPE_PLOTS = {
     Parameters.TrackingType.TRACKER: [
         ('plot_totaldistance_facet', {}),
     ],
-    ## Both are plain tracking-class types whose trackers produce the standard
-    ## Tracker summary, so they get the generic distance policy. Leaving them out
-    ## of these tables made run_analysis emit a zero-byte Stats.txt and no plots
-    ## while still printing "=== Done. ===" and recording 'ok' in batch mode.
+    ## A DDrop recording lasts seconds and has no phases (ADR-0022): its
+    ## figures are the climb by treatment and the tested metrics per fly.
     Parameters.TrackingType.DDROPTRACKER: [
-        ('plot_totaldistance_facet', {}),
+        ('plot_ddrop_climbing', {}),
+        ('plot_ddrop_metrics', {}),
     ],
+    ## A plain tracking-class type whose trackers produce the standard Tracker
+    ## summary, so it gets the generic distance policy. Leaving it out of these
+    ## tables made run_analysis emit a zero-byte Stats.txt and no plots while
+    ## still printing "=== Done. ===" and recording 'ok' in batch mode.
     Parameters.TrackingType.CENTROPHOBISMTRACKER: [
         ('plot_totaldistance_facet', {}),
     ],
@@ -74,7 +80,7 @@ _TRACKING_TYPE_PLOTS = {
 # Maps TrackingType to the metrics used in run_pairwise_comparisons_facet
 _TRACKING_TYPE_METRICS = {
     Parameters.TrackingType.TRACKER:                   ['TotalDistancePerMin'],
-    Parameters.TrackingType.DDROPTRACKER:              ['TotalDistancePerMin'],
+    Parameters.TrackingType.DDROPTRACKER:              ddrop.PRIMARY_METRICS,   # tiers in metric_tiers
     Parameters.TrackingType.CENTROPHOBISMTRACKER:      ['TotalDistancePerMin'],
     Parameters.TrackingType.TWOCHOICETRACKER:          ['FinalPI', 'FinalPercentage', 'TotalDistancePerMin'],
     Parameters.TrackingType.TWOCHOICECOUNTER:          ['FinalPI', 'FinalPercentage'],
@@ -114,6 +120,9 @@ def metric_tiers(tracking_type, interaction_distances=()) -> tuple[list, list]:
         return primary, secondary
     if tracking_type == T.PAIRWISEINTERACTIONCOUNTER:
         return interacting, []
+    if tracking_type == T.DDROPTRACKER:
+        ## Per fly, its trials averaged (ADR-0022).
+        return list(ddrop.PRIMARY_METRICS), list(ddrop.SECONDARY_METRICS)
     return list(_TRACKING_TYPE_METRICS.get(tracking_type) or []), []
 
 
@@ -145,6 +154,15 @@ _METRIC_DESCRIPTIONS = {
     'ExplorationAUC': ('mean share of the arena the body footprint had covered '
                        'over the window, 0..1; higher = explored sooner. Pair '
                        'mean.'),
+    'AvgSpeed': ('mean speed over the observation (mm/s), the fly\'s trials '
+                 'averaged; climbing vigour.'),
+    'SecTo90': ('seconds until the fly first passed 90% of the tube\'s height; '
+                'a trial it never did counts the whole observation. Trials the '
+                'fly started above 25% are left out. Fly mean.'),
+    'SecFirstSeen': ('seconds from the start of the recording until the fly was '
+                     'first tracked with high quality; recovery from the drop. '
+                     'Fly mean.'),
+    'PercResting': 'share of the observation spent resting, 0..1. Fly mean.',
     'WalkingSpeed_mm_s': 'mean speed while walking (mm/s); motor capacity. Pair mean.',
     'WalkingBoutsPerMin': 'walking bouts started per minute. Pair mean.',
     'MeanWalkingBoutDuration_s': 'mean walking bout length (s). Pair mean.',
@@ -640,6 +658,8 @@ class Experiment:
             p.set_colloseum_values(tracking_type)
         elif rig == 'obscura':
             p.set_obscura_values(tracking_type)
+        elif rig == 'ddrop':
+            p.set_rig('ddrop', tracking_type)
         elif rig == 'movie':
             ## A movie has no rig preset to fall back on. Guessing 30 fps / 0.1 mm
             ## per pixel would silently rescale every time and distance in the
@@ -765,6 +785,9 @@ class Experiment:
             f"  Walking speed         : ≥ {p.walking_speed_mm_sec} mm/s",
             f"  Sleep threshold       : {p.sleep_threshold_min} min",
             f"  Interaction distances : {p.interaction_distance_mm} mm",
+            *([f"  Observation           : {p.observation_seconds:g} s per trial",
+               f"  Height checkpoints    : every {p.checkpoint_seconds:g} s"]
+              if Arena.summarizes_flies(p) else []),
             "",
             *self._design_summary_lines(W),
             f"── Data Overview {'─' * (W - 17)}",
@@ -890,12 +913,34 @@ class Experiment:
         else:
             lines.append("  Counting regions : none defined in config")
 
+        lines.extend(self._ddrop_summary_lines())
+
         if self.facet_cutoffs is not None:
             cutoffs_str = ', '.join(str(c) for c in self.facet_cutoffs) + ' min'
         else:
             cutoffs_str = 'not set'
         lines.append(f"  Facet cutoffs : {cutoffs_str}")
         lines.append("")
+        return lines
+
+    def _ddrop_summary_lines(self) -> list:
+        """A DDrop recording's trials and flies, and what is odd about them
+        (ADR-0022); nothing for any other experiment."""
+        if not Arena.summarizes_flies(self.parameters):
+            return []
+        files = getattr(self.arena, 'trial_files', None)
+        trials = files.trials if files is not None else []
+        lines = [f"  Trials : {len(trials)} file(s)"
+                 + (f", numbered {ddrop._spans(trials)}" if trials else "")]
+        trackers = list(self.arena.trackers.values())
+        flies: dict = {}
+        for tracker in trackers:
+            flies.setdefault(tracker.fly, set()).add(tracker.trial)
+        repeated = sum(1 for t in flies.values() if len(t) > 1)
+        lines.append(f"  Flies : {len(flies)} in {len(trackers)} tube-trials"
+                     + (f"; {repeated} dropped in more than one trial" if repeated else ""))
+        for note in getattr(self.arena, 'ddrop_notes', []):
+            lines.append(f"  Note : {note}")
         return lines
 
     def _col_distribution(self, col: str) -> 'pd.DataFrame | None':
@@ -990,10 +1035,12 @@ class Experiment:
 
         Always:
           * Per-tracker data-quality table — same as :meth:`qc` (when supported).
-          * Per-tracker XY plot grid (``<exp>_qc_trackers_xy.png``).
+          * Per-tracker XY plot grid (``<exp>_qc_trackers_xy.png``); for a
+            DDrop recording, one height trace per tube, a panel per trial
+            (``<exp>_qc_ddrop_trials.png``) instead.
 
         Tracker-class types (TRACKER, TWOCHOICETRACKER, XCHOICETRACKER,
-        PAIRWISEINTERACTIONTRACKER, CENTROPHOBISMTRACKER, DDROPTRACKER):
+        PAIRWISEINTERACTIONTRACKER, CENTROPHOBISMTRACKER):
           * Faceted dot plot of TotalDistancePerMin
             (``<exp>_qc_TotalDistancePerMin_facet.png``).
 
@@ -1015,8 +1062,12 @@ class Experiment:
         # 1. Data-quality table (Tracker subclasses only — Counter has no get_data_quality).
         self.qc(cutoff=qc_cutoff, save=True)
 
-        # 2. Per-tracker XY plot grid.
-        self._save_qc_xy_grid()
+        # 2. Per-tracker XY plot grid; a DDrop recording's trackers are a
+        #    tube in a trial, hundreds of them, whose climb is its height.
+        if Arena.summarizes_flies(self.parameters):
+            self._save_qc_ddrop_trials()
+        else:
+            self._save_qc_xy_grid()
 
         # 3. Conditional facet plots.
         tt = self.parameters.get_tracking_type()
@@ -1026,7 +1077,6 @@ class Experiment:
             Parameters.TrackingType.XCHOICETRACKER,
             Parameters.TrackingType.PAIRWISEINTERACTIONTRACKER,
             Parameters.TrackingType.CENTROPHOBISMTRACKER,
-            Parameters.TrackingType.DDROPTRACKER,
         )
         if tt in facet_tracker_types:
             self._save_qc_facet_plot('TotalDistancePerMin', cutoffs)
@@ -1035,6 +1085,26 @@ class Experiment:
             self._save_qc_facet_plot('TransitionsPerMin', cutoffs)
 
         print(f"\n=== QC outputs in: {self.qc_path} ===")
+
+    def _save_qc_ddrop_trials(self) -> None:
+        """Save every DDrop trial's height traces to qc_path (ADR-0022)."""
+        path = os.path.join(self.qc_path,
+                            f"{self.arena.experiment_name}_qc_ddrop_trials.png")
+        original_show = plt.show
+
+        def _save_and_close():
+            fig = plt.gcf()
+            fig.savefig(path, dpi=150, bbox_inches='tight')
+            plt.close(fig)
+            print(f"Saved: {path}")
+
+        plt.show = _save_and_close
+        try:
+            self.arena.plot_ddrop_trials()
+        except ValueError as err:
+            print(f"Skipping the DDrop trial QC plot: {err}")
+        finally:
+            plt.show = original_show
 
     def _save_qc_xy_grid(self, range_minutes=(0, 0), ncols: int = 4) -> None:
         """Save a multi-panel XY scatter, one subplot per tracker, to qc_path."""
@@ -1168,6 +1238,10 @@ class Experiment:
         per_fly = Arena.summarizes_pairs(self.parameters)
         if per_fly:
             self._save_per_fly(self.arena.summarize(per_fly=True), "_Summary_PerFly.csv")
+        ## A DDrop summary is one row per fly, its trials averaged (ADR-0022);
+        ## every tube of every trial goes beside it.
+        if Arena.summarizes_flies(self.parameters):
+            self._save_per_fly(self.arena.summarize(per_trial=True), "_Summary_PerTrial.csv")
 
         ## Exclusion audit (ADR-0003): written whenever the type has a
         ## criterion — even with zero exclusions — so absence of the file never
@@ -1198,7 +1272,8 @@ class Experiment:
         return summary, summary_facet
 
     def _save_per_fly(self, frame, suffix):
-        """Write a per-fly companion of a Pair summary to analysis_path."""
+        """Write a companion of the summary (a Pair summary's flies, a DDrop
+        summary's trials) to analysis_path."""
         path = os.path.join(self.analysis_path, f"{self.arena.experiment_name}{suffix}")
         self._with_flag_column(frame).to_csv(path, index=False, na_rep='NA')
         print(f"Saved: {path}")
@@ -1336,6 +1411,8 @@ class Experiment:
         if not self.experiment_type.is_custom:
             print(f"Experiment type : {self.experiment_type.display_name}")
         print(f"Tracking type   : {self.parameters.get_tracking_type().name}")
+        if Arena.summarizes_flies(self.parameters):
+            print("Unit            : the fly; n counts flies, each fly's trials averaged")
 
         ## Exclusion accounting (ADR-0003, ADR-0010): the reader of every
         ## p-value below must know the population it was computed on, and by
@@ -2250,6 +2327,12 @@ class Experiment:
                 ("Fly body (exploration)",
                  f"{p.fly_length_mm:g} × {p.fly_width_mm:g} mm"),
             ]
+        if Arena.summarizes_flies(p):
+            ## What each DDrop trial's measures cover (ADR-0022).
+            parameter_pairs += [
+                ("Observation", f"first {p.observation_seconds:g} s of each trial"),
+                ("Height checkpoints", f"every {p.checkpoint_seconds:g} s"),
+            ]
         _kv("Parameters", parameter_pairs)
 
         # ---- Experimental design -------------------------------------------
@@ -2321,7 +2404,11 @@ class Experiment:
                 return str(tracker.tracking_region_design['Treatment'].iat[0])
             return ''
 
-        if dq is not None:
+        if dq is not None and Arena.summarizes_flies(self.parameters):
+            ## Hundreds of tube-trials: one row per trial instead; every tube
+            ## is in the QC data-quality CSV (ADR-0022).
+            blocks += self._ddrop_trial_table(dq, _m)
+        elif dq is not None:
             rows, levels = [], []
             for _, row in dq.iterrows():
                 hq_val = pd.to_numeric(pd.Series([row['HighQuality']]),
@@ -2355,6 +2442,41 @@ class Experiment:
                              "End (min)"],
                     rows=rows, title="Per-tracker summary"))
         return blocks
+
+    def _ddrop_trial_table(self, dq, _m) -> list:
+        """One row per DDrop trial: its tubes, their tracking quality, and
+        how many started above the lowest climb height."""
+        by_name = {str(row['Tracker']): row for _, row in dq.iterrows()}
+        trials: dict = {}
+        for name, tracker in self.arena.trackers.items():
+            trials.setdefault(tracker.trial, []).append(name)
+        try:
+            per_trial = self.arena.summarize(per_trial=True)
+            high = per_trial.set_index('Name')['StartedHigh']
+        except Exception:  # noqa: BLE001 — the table without that column
+            high = pd.Series(dtype=object)
+        rows, levels = [], []
+        for trial in sorted(trials):
+            names = trials[trial]
+            hq = pd.to_numeric(pd.Series([by_name[n]['HighQuality'] for n in names
+                                          if n in by_name]), errors='coerce')
+            below = int((hq < 0.9).sum())
+            started = sum(1 for n in names if n in high.index
+                          and not pd.isna(high[n]) and bool(high[n]))
+            rows.append([str(trial), str(len(names)),
+                         "—" if hq.isna().all() else f"{hq.median():.1%}",
+                         str(below), str(started)])
+            levels.append(_m.Level.WARN if below else None)
+        if not rows:
+            return []
+        return [_m.Table(
+            columns=["Trial", "Tubes", "Median high quality", "Tubes < 90%",
+                     "Started high"],
+            rows=rows, row_levels=levels, title="Per-trial summary",
+            caption="Every tube of every trial is in the QC folder's "
+                    "data-quality CSV. 'Started high': first seen above "
+                    f"{ddrop.CLIMB_HEIGHTS[0]}% of the tube, so left out of "
+                    "the latencies.")]
 
     def _add_text_blocks(self, report, directory, _m) -> None:
         """Add each non-empty ``*.txt`` in *directory* as a Preformatted block.

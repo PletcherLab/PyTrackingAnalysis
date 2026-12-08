@@ -479,10 +479,66 @@ def build_faceted_figures(experiment) -> list[m.Figure]:
     return blocks
 
 
+def _arena_figure(plot):
+    """The figure an Arena plot method draws, captured instead of shown."""
+    original = plt.show
+    plt.show = lambda *a, **k: None
+    try:
+        plot()
+    finally:
+        plt.show = original
+    return plt.gcf()
+
+
+def build_ddrop_sections(experiment) -> list:
+    """DDrop report blocks (ADR-0022): the climb by treatment, then the
+    tested metrics fly by fly. A block that cannot be drawn is skipped."""
+    from . import ddrop
+
+    arena = experiment.arena
+    tested = ", ".join(ddrop.PRIMARY_METRICS + ddrop.SECONDARY_METRICS)
+    blocks: list = []
+    for plot, title, caption in (
+            (arena.plot_ddrop_climbing, "Climbing",
+             "Left: median height in the tube over every trial in the analysis "
+             "(band: the middle half of trials); a fly not yet seen counts as "
+             "at the bottom. Right: the share of knock-down trials in which "
+             f"the fly had passed {max(ddrop.CLIMB_HEIGHTS)}% of the tube."),
+            (arena.plot_ddrop_metrics, "Tested metrics, per fly",
+             f"One dot per fly, its trials averaged ({tested}); black bar = "
+             "treatment mean.")):
+        try:
+            blocks.append(_fig_to_block(_arena_figure(plot), title=title,
+                                        caption=caption))
+        except Exception:  # noqa: BLE001
+            plt.close("all")
+    return blocks
+
+
+def _ddrop_qc_figures(experiment) -> list:
+    """DDrop QC: every trial's height traces. Per-tube bars would run to
+    hundreds; each tube's tracking quality is in the QC CSV."""
+    try:
+        fig = _arena_figure(experiment.arena.plot_ddrop_trials)
+    except Exception:  # noqa: BLE001
+        plt.close("all")
+        return []
+    return [_fig_to_block(
+        fig, title="Every trial",
+        caption="Height in the tube over each trial's observation, one line "
+                "per tube, coloured by treatment; dashed lines mark the climb "
+                "heights. Straight segments bridge frames the fly was not tracked. "
+                "Each tube's tracking quality is in the QC folder's "
+                "data-quality CSV.")]
+
+
 def build_qc_figures(experiment) -> list[m.Figure]:
     """A per-tracker data-quality figure, when the type supports it."""
     blocks: list[m.Figure] = []
     arena = experiment.arena
+    from .Arena import summarizes_flies
+    if summarizes_flies(getattr(experiment, "parameters", None)):
+        return _ddrop_qc_figures(experiment)
     try:
         if not arena.supports_data_quality():
             return blocks

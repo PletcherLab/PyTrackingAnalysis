@@ -29,20 +29,20 @@ property of the data, not a gap in the code.
 | 1 | `TRACKER` | TRACKING | `Tracker.Tracker` | ✅ complete |
 | 2 | `TWOCHOICETRACKER` | TRACKING | `TwoChoiceTracker` | ✅ complete |
 | 3 | `XCHOICETRACKER` | TRACKING | `XChoiceTracker` | ✅ complete |
-| 4 | `DDROPTRACKER` | TRACKING | — *(none)* | ⚠️ **orphan** — see §5 |
+| 4 | `DDROPTRACKER` | TRACKING | `DDropTracker` | ✅ complete — one tracker per tube per trial file (ADR-0022) |
 | 5 | `PAIRWISEINTERACTIONTRACKER` | TRACKING | `PairwiseInteractionTracker` | ✅ complete |
 | 6 | `CENTROPHOBISMTRACKER` | TRACKING | — *(none)* | ⚠️ **orphan** — see §5 |
 | 7 | `COUNTER` | COUNTING | `Counter.Counter` | ◐ loads, but no outcome metric/plots |
 | 8 | `TWOCHOICECOUNTER` | COUNTING | `TwoChoiceCounter` | ✅ complete |
 | 9 | `PAIRWISEINTERACTIONCOUNTER` | COUNTING | `PairwiseInteractionCounter` | ✅ complete |
 
-**Two enum values have no implementation at all.** `DDROPTRACKER` and
-`CENTROPHOBISMTRACKER` appear in the enum and in the `Experiment` policy tables,
-but there is no class file and no branch for them in
-[`Arena.create_trackers`](../pytrackinganalysis/Arena.py#L189-L198) — loading a
-project of either type raises `ValueError: Invalid tracking type … Must be an
-instance of TrackingType enum` before any analysis runs. These are the "trackers
-that are not well defined" and are the subject of §5.
+**One enum value has no implementation at all.** `CENTROPHOBISMTRACKER`
+appears in the enum and in the `Experiment` policy tables, but there is no
+class file and no branch for it in
+[`Arena.create_trackers`](../pytrackinganalysis/Arena.py) — loading a project
+of that type raises `ValueError: Invalid tracking type … Must be an instance of
+TrackingType enum` before any analysis runs. It is the subject of §5.
+(`DDROPTRACKER` was the other until ADR-0022.)
 
 ### Class hierarchy
 
@@ -50,8 +50,8 @@ that are not well defined" and are the subject of §5.
 Tracker                          Counter
 ├── TwoChoiceTracker             ├── TwoChoiceCounter
 ├── XChoiceTracker               └── PairwiseInteractionCounter  ── owns 2 ▸
-└── PairwiseInteractionTracker  ◄──────────────────────────── PairwiseInteractionTracker
-        (DDropTracker)  ← to add          (pseudo-trackers)
+├── PairwiseInteractionTracker  ◄──────────────────────────── PairwiseInteractionTracker
+└── DDropTracker  (one tube, one trial)                       (pseudo-trackers)
         (CentrophobismTracker)  ← to add
 ```
 
@@ -158,7 +158,8 @@ matplotlib (`plt.cm.get_cmap` removed ≥ 3.9).
 
 | Type | Auto-generated facet plots |
 |---|---|
-| `TRACKER`, `DDROPTRACKER`, `CENTROPHOBISMTRACKER` | `plot_totaldistance_facet` |
+| `TRACKER`, `CENTROPHOBISMTRACKER` | `plot_totaldistance_facet` |
+| `DDROPTRACKER` | `plot_ddrop_climbing`, `plot_ddrop_metrics` (no phases; the QC trial traces are `plot_ddrop_trials`) |
 | `TWOCHOICETRACKER` | `plot_pi_facet`, `plot_percentage_facet`, `plot_transitions_facet`, `plot_totaldistance_facet` |
 | `TWOCHOICECOUNTER` | `plot_pi_facet`, `plot_percentage_facet` |
 | `XCHOICETRACKER` | `plot_adjusted_x_position_facet`, `plot_totaldistance_facet` |
@@ -166,8 +167,8 @@ matplotlib (`plt.cm.get_cmap` removed ≥ 3.9).
 | `PAIRWISEINTERACTIONCOUNTER` | `plot_interactions_facet` |
 | `COUNTER` | **none** (not in the table) |
 
-`DDROPTRACKER`/`CENTROPHOBISMTRACKER` are *listed* here but can never reach this
-code because they fail to load (§5).
+`CENTROPHOBISMTRACKER` is *listed* here but can never reach this code because
+it fails to load (§5).
 
 ---
 
@@ -183,7 +184,8 @@ every other metric stays "Not applicable":
 
 | Type | Compared metrics |
 |---|---|
-| `TRACKER`, `DDROPTRACKER`, `CENTROPHOBISMTRACKER` | `TotalDistancePerMin` |
+| `TRACKER`, `CENTROPHOBISMTRACKER` | `TotalDistancePerMin` |
+| `DDROPTRACKER` | Per fly, its trials averaged. **Primary:** `AvgSpeed`; **secondary (exploratory):** `SecTo90`, `SecFirstSeen`, `PercResting` |
 | `TWOCHOICETRACKER` | `FinalPI`, `FinalPercentage`, `TotalDistancePerMin` |
 | `TWOCHOICECOUNTER` | `FinalPI`, `FinalPercentage` |
 | `XCHOICETRACKER` | `AvgAdjX_mm`, `TotalDistancePerMin` |
@@ -211,19 +213,12 @@ the work is: add those columns to `Counter.summarize`, add a `COUNTER` entry to
 `_TRACKING_TYPE_METRICS` naming them, and (optionally) a plot backend + a
 `_TRACKING_TYPE_PLOTS` entry.
 
-### `DDROPTRACKER` — enum + policy tables, no class, cannot load
-"D-drop" (dye/drop-response) is registered everywhere *except* where it matters.
-Its policy rows reuse the generic distance metric, implying it was intended to
-behave like a plain `Tracker` plus a drop-specific outcome. **To finish it:**
-
-1. Create `pytrackinganalysis/DDropTracker.py` with `class DDropTracker(Tracker.Tracker)`.
-2. Override `summarize` to `pd.concat` the base row with the drop metric(s)
-   (e.g. latency-to-drop, response magnitude) computed from the raw columns.
-3. Add the instantiation branch in `Arena.create_trackers` (the `TrackingClass.TRACKING` loop).
-4. Import it in `Arena.py` and register in `pytrackinganalysis/__init__.py`.
-5. Point `_TRACKING_TYPE_METRICS[DDROPTRACKER]` at the new column(s); add plot
-   backends + `_TRACKING_TYPE_PLOTS` rows if a drop plot is wanted.
-6. Add an Arena dispatch method if a bespoke aggregate plot is needed.
+### `DDROPTRACKER` — done (ADR-0022)
+Climbing (negative geotaxis) in tubes. `Arena.create_ddrop_trackers` reads each
+`<name>_Data_<N>.csv` as trial N and makes one `DDropTracker` per tube per
+trial; the measures are in `ddrop.py`, the policy in the `DDrop` Experiment
+Type. Summaries are one row per fly (`ddrop.fly_rows`), with every tube-trial
+in `_Summary_PerTrial.csv`.
 
 ### `CENTROPHOBISMTRACKER` — same orphan status
 Centrophobism now exists as a measure: `openfield.py` (ADR-0015) computes the
@@ -281,10 +276,10 @@ for t in Parameters.TrackingType:
   are not interchangeable; the PI definitions differ.
 - **`XCHOICETRACKER` is the only behavior with a single (tracker) form**, keyed
   on adjusted X position rather than discrete counting regions.
-- **Two enum types are stubs** (`DDROPTRACKER`, `CENTROPHOBISMTRACKER`): fully
-  advertised in the policy tables but with no class and no loader branch. §5–6
-  give the exact steps to complete them, and the ROI/ geometry they'd need is
-  already loaded on every tracker.
+- **One enum type is a stub** (`CENTROPHOBISMTRACKER`): fully advertised in the
+  policy tables but with no class and no loader branch. §5–6 give the steps to
+  complete it, and the ROI geometry it would need is already loaded on every
+  tracker.
 - **`COUNTER` is a deliberate floor**: it loads and reports timing but has no
   outcome metric or plot by design; promoting it means giving `Counter.summarize`
   something to report and registering it in the two policy tables.

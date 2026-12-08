@@ -71,6 +71,7 @@ TRACKING_RIGS: list[tuple[str, str]] = [
     ("Colosseum", "colosseum"),
     ("Obscura", "obscura"),
     ("Movie", "movie"),
+    ("DDrop", "ddrop"),
 ]
 
 _RIG_LABELS: dict[str, str] = {value: label for label, value in TRACKING_RIGS}
@@ -686,6 +687,11 @@ class GlobalTab(QWidget):
             self.facet_cutoffs.setText(", ".join(str(c) for c in t.facet_cutoffs))
             if t.phase_labels:
                 self.facet_labels.setText(", ".join(t.phase_labels))
+        if not t.has_phases:
+            ## A DDrop trial lasts seconds (ADR-0022): validation refuses
+            ## facet_cutoffs, so the form offers none.
+            self.use_facets.setChecked(False)
+            facets_owned = True
         self.use_facets.setEnabled(not facets_owned)
         self.facet_cutoffs.setEnabled(not facets_owned and self.use_facets.isChecked())
         self.facet_labels.setEnabled(self.use_facets.isChecked())
@@ -734,7 +740,8 @@ class GlobalTab(QWidget):
         if custom:
             self._type_summary.setText("")
         else:
-            phases = " · ".join(t.phase_labels) if t.phase_labels else "—"
+            phases = (" · ".join(t.phase_labels) if t.phase_labels else "—") \
+                if t.has_phases else "none (trials last seconds)"
             self._type_summary.setText(
                 f"Fixed by {t.display_name}: tracking type "
                 f"{t.tracking_type.name}; rig one of "

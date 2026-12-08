@@ -61,6 +61,9 @@ class ExperimentType:
     #: When True the type owns ``facet_cutoffs`` (immovable). When False (default)
     #: ``facet_cutoffs`` above is only a starting default the user can override.
     facets_fixed: bool = False
+    #: False for a type whose recordings are too short to split into phases
+    #: (DDrop): it never takes ``facet_cutoffs``, and an editor hides them.
+    has_phases: bool = True
     #: Names for the phases of the *default* facet structure; ``len`` should equal
     #: ``len(facet_cutoffs) + 1``. Applied only when the actual cutoffs match the
     #: default (see :meth:`phase_labels_for`).

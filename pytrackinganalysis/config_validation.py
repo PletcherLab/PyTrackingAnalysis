@@ -40,6 +40,8 @@ RIG_ALIASES = {
     'colloseum': 'colosseum',
     'obscura': 'obscura',
     'movie': 'movie',
+    'ddrop': 'ddrop',
+    'd_drop': 'ddrop',
 }
 
 _TWO_CHOICE_TYPES = {'TWOCHOICETRACKER', 'TWOCHOICECOUNTER'}
@@ -54,6 +56,9 @@ _NUMERIC_GLOBALS = (
     ('wall_zone_mm', True),
     ('fly_length_mm', True),
     ('fly_width_mm', True),
+    ## DDrop (ADR-0022).
+    ('observation_seconds', True),
+    ('checkpoint_seconds', True),
 )
 
 ## Pair-proximity settings where 0 is meaningful (it switches the behaviour
@@ -256,6 +261,18 @@ def validate_config(config) -> list[str]:
     if data_folder is not None and not isinstance(data_folder, str):
         problems.append(
             f"{DATA_FOLDER_KEY} must be a folder path, not {data_folder!r}.")
+
+    # trials: (ADR-0022) maps each DDrop trial's tubes to a treatment and a
+    # fly. Only a DDrop tracker reads it, so anywhere else it is an error
+    # rather than a design silently not applied.
+    if config.get('trials') is not None:
+        from . import ddrop
+        if tracking_type != 'DDROPTRACKER':
+            problems.append(
+                "'trials:' maps DDrop trials to treatments and flies, and only a "
+                "DDrop experiment reads it; remove it or choose the DDrop type.")
+        else:
+            problems += ddrop.trial_problems(config)
 
     # Type-specific constraints (rig subset, required Light/NoLight, owned-field
     # conflicts). Empty for a Custom Experiment.

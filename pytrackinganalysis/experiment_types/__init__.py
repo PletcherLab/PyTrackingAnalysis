@@ -8,6 +8,7 @@ base-class strategy).
 
 from .base import ExperimentType, sole_treatment
 from .custom import CustomExperimentType
+from .ddrop import DDropExperimentType
 from .paired_open_field import PairedOpenFieldExperimentType
 from .registry import available_experiment_types, get_experiment_type
 from .valence import ValenceExperimentType
@@ -18,6 +19,7 @@ __all__ = [
     "CustomExperimentType",
     "ValenceExperimentType",
     "PairedOpenFieldExperimentType",
+    "DDropExperimentType",
     "get_experiment_type",
     "available_experiment_types",
 ]

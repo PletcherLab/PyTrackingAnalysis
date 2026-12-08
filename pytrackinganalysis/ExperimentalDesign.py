@@ -7,6 +7,7 @@ from . import Parameters
 import glob
 from natsort import natsorted
 from . import Arena
+from . import ddrop
 import yaml
 import os
 
@@ -42,6 +43,9 @@ class ExperimentalDesign:
         # Counting regions is a dictionary with keys as the treatments and values as all the
         # different region aliases in the datafile that correspond to each characteristic.
         self.counting_regions = None
+        ## A DDrop recording's per-trial assignments (ADR-0022):
+        ## {(trial, region): {"treatment": ..., "fly": ...}}. Empty otherwise.
+        self.trials = {}
         try:
             self.read_yaml_config(self.tracking_config_file)
             self.experimental_design = True
@@ -86,6 +90,17 @@ class ExperimentalDesign:
             columns=['RegionName', 'Treatment', 'XLocationMultiplier', 'YLocationMultiplier'],
         )
         self.counting_regions = counting_regions
+        self.trials = ddrop.read_trials(config)
+
+    def trial_assignment(self, trial, region_name):
+        """``(treatment, fly)`` of the tube *region_name* in DDrop trial
+        *trial*: the ``trials:`` entry where it names them, else the region's
+        treatment and a fly of its own (ADR-0022)."""
+        regions = {}
+        if self.tracking_regions is not None:
+            regions = dict(zip(self.tracking_regions['RegionName'].astype(str),
+                               self.tracking_regions['Treatment'].fillna('').astype(str)))
+        return ddrop.assignment(self.trials, regions, trial, region_name)
 
     def get_tracking_region(self, region_name):
         if self.tracking_regions is None:

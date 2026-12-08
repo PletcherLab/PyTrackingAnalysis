@@ -8,6 +8,8 @@ from . import XChoiceTracker
 from . import TwoChoiceCounter
 from . import PairwiseInteractionTracker
 from . import PairwiseInteractionCounter
+from . import DDropTracker
+from . import ddrop
 from . import Parameters
 from . import ExperimentalDesign
 from . import windowing
@@ -47,6 +49,13 @@ def _merge_adjacent_runs(rle_df, column='group'):
 ## plus these two tables, reachable only through a `self.config` attribute that
 ## nothing ever set. Two copies of the rig table would have drifted; see
 ## Experiment._build_parameters and config_validation.RIG_ALIASES.
+
+def summarizes_flies(parameters):
+    """True when summaries are built one row per fly from its trials
+    (ADR-0022): a DDrop tracker, whose trackers are one tube in one trial."""
+    return (parameters is not None and parameters.get_tracking_type()
+            == Parameters.TrackingType.DDROPTRACKER)
+
 
 def summarizes_pairs(parameters):
     """True when summaries are built one row per Pair (ADR-0013): a pairwise
@@ -230,6 +239,12 @@ class Arena:
 
         :meta private:
         """
+        ## A DDrop recording is one file per trial whose clock and frames
+        ## restart in each (ADR-0022): read together they look like one
+        ## recording whose clock ran backwards.
+        if self.parameters.get_tracking_type() == Parameters.TrackingType.DDROPTRACKER:
+            self.create_ddrop_trackers()
+            return
         rawdata = self.check_for_preprocessing(self.read_all_data(),force_preprocessing)
         tmp_trackers = {}
         if(self.parameters.get_tracking_class() == Parameters.TrackingClass.TRACKING):
@@ -287,6 +302,56 @@ class Arena:
         else:
             raise ValueError(f"Invalid tracking class: {self.parameters.get_tracking_class()}. Must be an instance of TrackingClass enum.")
         self.check_for_postprocessing(rawdata) 
+
+    def create_ddrop_trackers(self):
+        """One :class:`DDropTracker` per tube per trial file (ADR-0022).
+
+        ``self.trial_files`` keeps the trials found and ``self.ddrop_notes``
+        what is odd about them — numbering, names, short recordings, trials
+        the design names with no file, tubes never seen — for the summary.
+
+        :meta private:
+        """
+        found = ddrop.find_trial_files(self.data_path)
+        self.trial_files = found
+        notes = list(found.notes)
+        observation = float(self.parameters.observation_seconds)
+        trackers = []
+        for trial, path in found.files.items():
+            raw = ddrop.read_trial_file(path)
+            ## Every rig preset times frames by MSec; the recording's end is
+            ## where later checkpoints stop being measured.
+            trial_seconds = None
+            if self.parameters.fps == 0 and 'MSec' in raw.columns and len(raw):
+                trial_seconds = float(pd.to_numeric(raw['MSec'], errors='coerce').max()) / 1000
+                if trial_seconds < observation - ddrop.SHORT_RECORDING_TOLERANCE_S:
+                    notes.append(
+                        f"Trial {trial} recorded {trial_seconds:.1f} s, less than the "
+                        f"{observation:g} s observed; its checkpoints after "
+                        f"{trial_seconds:.1f} s are NA.")
+            for (region, object_id), group in raw.groupby(['TrackingRegion', 'ObjectID']):
+                try:
+                    tracker = DDropTracker.DDropTracker(
+                        region, object_id, self.tracking_regions, self.counting_regions,
+                        self.parameters, self.experimental_design, group,
+                        trial=trial, trial_seconds=trial_seconds)
+                except ddrop.NothingObserved:
+                    notes.append(f"Trial {trial}, {region}: the fly was first seen after "
+                                 f"{observation:g} s, so the tube has no data.")
+                    continue
+                trackers.append(((trial, region, object_id), tracker))
+        designed = sorted({t for (t, _region) in getattr(
+            self.experimental_design, 'trials', {}) or {}})
+        unfiled = [t for t in designed if t not in found.files]
+        if unfiled:
+            notes.append(
+                f"trials: names trial(s) {ddrop._spans(unfiled)} but the recording "
+                "has no file for them; they are not in the results.")
+        order = natsorted(trackers, key=lambda item: (item[0][0], str(item[0][1]), str(item[0][2])))
+        self.trackers = OrderedDict((tracker.name, tracker) for _key, tracker in order)
+        self.ddrop_notes = notes
+        for note in notes:
+            logger.warning(note)
 
     def check_for_postprocessing(self,rawdata):
         """
@@ -582,7 +647,7 @@ class Arena:
         return pd.concat([identity, means.reset_index(drop=True)], axis=1)
 
     def summarize(self,range_minutes=(0,0),copy_to_clipboard=False, write_to_csvfile=False, remove_partners=False, include_excluded=False,
-                  per_fly=False):
+                  per_fly=False, per_trial=False):
         """
         Summarize data.
 
@@ -600,6 +665,9 @@ class Arena:
         per_fly (bool): For a pairwise tracker, return one row per fly instead
             of one per Pair (ADR-0013). For inspection only — the Pair is the
             unit every statistic uses.
+        per_trial (bool): For a DDrop tracker, return one row per tube per
+            trial instead of one per fly (ADR-0022). For inspection only — the
+            fly is the unit every statistic uses.
 
         Returns:
         DataFrame: Summarized data.
@@ -625,6 +693,10 @@ class Arena:
 
         if self._summarizes_pairs() and not per_fly:
             all_summaries = self._pair_rows(all_summaries)
+        elif summarizes_flies(getattr(self, 'parameters', None)) and not per_trial:
+            ## One row per fly, averaged over its trials, after exclusion:
+            ## a removed tube's trials never enter the fly's average.
+            all_summaries = ddrop.fly_rows(all_summaries)
         elif remove_partners:
             all_summaries = all_summaries.drop_duplicates(subset="TrackingRegion",keep="first")
             all_summaries.reset_index(drop=True, inplace=True)
@@ -853,6 +925,144 @@ class Arena:
             for key, tracker in self.trackers.items():
                 tracker.plot_y(range_minutes)
             
+    # ---- DDrop (ADR-0022) ------------------------------------------------
+
+    def _ddrop_palette(self, treatments):
+        """One colour per treatment, the same in every DDrop figure."""
+        ordered = natsorted({str(t) for t in treatments})
+        colours = sns.color_palette('tab10', n_colors=max(len(ordered), 1))
+        return {t: colours[i % len(colours)] for i, t in enumerate(ordered)}
+
+    @staticmethod
+    def _treatment_label(tracker):
+        return str(tracker.get_treatment()).strip() or '(unassigned)'
+
+    def plot_ddrop_trials(self, ncols=4):
+        """QC: every trial's climb, one panel per trial and one line per tube,
+        coloured by treatment. Covers every tube, excluded or not — QC
+        describes the recording."""
+        by_trial: dict = {}
+        for tracker in self.trackers.values():
+            by_trial.setdefault(tracker.trial, []).append(tracker)
+        if not by_trial:
+            raise ValueError("No DDrop trials to plot.")
+        palette = self._ddrop_palette(self._treatment_label(t) for t in self.trackers.values())
+        trials = sorted(by_trial)
+        ncols = min(ncols, len(trials))
+        nrows = -(-len(trials) // ncols)
+        fig, axes = plt.subplots(nrows, ncols, figsize=(ncols * 3.2, nrows * 2.6),
+                                 squeeze=False, sharex=True, sharey=True)
+        mm = self.parameters.mm_per_pixel
+        tube_mm = max(t.tube_height_px for t in self.trackers.values()) * mm
+        for i, trial in enumerate(trials):
+            ax = axes[i // ncols][i % ncols]
+            for h in ddrop.CLIMB_HEIGHTS:
+                ax.axhline(tube_mm * h / 100, color='0.85', lw=0.6, ls='--', zorder=0)
+            for tracker in by_trial[trial]:
+                seconds, height = tracker.height_trace()
+                ax.plot(seconds, height, lw=0.8,
+                        color=palette[self._treatment_label(tracker)])
+            ax.set_title(f"Trial {trial} ({len(by_trial[trial])} tubes)", fontsize=8)
+            ax.tick_params(labelsize=6)
+            ax.set_ylim(0, tube_mm)
+            ax.set_xlim(0, float(self.parameters.observation_seconds))
+        for i in range(len(trials), nrows * ncols):
+            axes[i // ncols][i % ncols].set_visible(False)
+        handles = [plt.Line2D([], [], color=c, lw=2, label=t) for t, c in palette.items()]
+        fig.legend(handles=handles, loc='upper right', fontsize=7, frameon=False)
+        fig.supxlabel('Seconds since the recording began', fontsize=9)
+        fig.supylabel('Height in the tube (mm)', fontsize=9)
+        fig.suptitle(f"{self.experiment_name} — every trial", fontsize=10)
+        fig.tight_layout(rect=(0, 0, 0.92, 1))
+        plt.show()
+
+    def plot_ddrop_climbing(self, step_seconds=0.1):
+        """The climb by treatment, over every trial in the analysis.
+
+        Left: median height (and the middle half of trials) at each moment; a
+        tube's fly counts as at the bottom until it is first seen. Right: the
+        share of trials in which the fly had passed 90% of the tube's height,
+        among the trials it was knocked down in.
+        """
+        obs = float(self.parameters.observation_seconds)
+        grid = np.arange(0, obs + 1e-9, step_seconds)
+        top = max(ddrop.CLIMB_HEIGHTS)
+        heights: dict = {}
+        reached: dict = {}
+        for name, tracker in self.trackers.items():
+            if name in self.excluded_names:
+                continue
+            seconds, height = tracker.height_trace()
+            if len(seconds) == 0:
+                continue
+            label = self._treatment_label(tracker)
+            idx = np.searchsorted(seconds, grid, side='right') - 1
+            trace = np.where(idx >= 0, height[np.clip(idx, 0, None)], 0.0)
+            heights.setdefault(label, []).append(trace)
+            tube_mm = tracker.tube_height_px * self.parameters.mm_per_pixel
+            if height[0] > tube_mm * ddrop.CLIMB_HEIGHTS[0] / 100:
+                continue  # not knocked down
+            above = np.flatnonzero(height > tube_mm * top / 100)
+            reached.setdefault(label, []).append(seconds[above[0]] if len(above) else np.inf)
+        if not heights:
+            raise ValueError("Nothing to plot: no trial in the analysis has a tracked fly.")
+        palette = self._ddrop_palette(heights)
+        fig, (left, right) = plt.subplots(1, 2, figsize=(11, 4.2))
+        for label in natsorted(heights):
+            stack = np.vstack(heights[label])
+            colour = palette[label]
+            left.plot(grid, np.median(stack, axis=0), color=colour, lw=2,
+                      label=f"{label} ({len(stack)} trials)")
+            left.fill_between(grid, np.percentile(stack, 25, axis=0),
+                              np.percentile(stack, 75, axis=0), color=colour, alpha=0.15)
+            times = np.asarray(reached.get(label, []), dtype=float)
+            if len(times):
+                share = [(times <= t).mean() for t in grid]
+                right.step(grid, share, where='post', color=colour, lw=2,
+                           label=f"{label} ({int(np.isfinite(times).sum())}/{len(times)})")
+        left.set_xlabel('Seconds')
+        left.set_ylabel('Height in the tube (mm)')
+        left.set_title('Median height (band: middle half of trials)')
+        left.legend(fontsize=7, frameon=False)
+        right.set_xlabel('Seconds')
+        right.set_ylabel(f'Share of trials past {top}% height')
+        right.set_ylim(0, 1)
+        right.set_title(f'Reaching {top}% of the tube')
+        right.legend(fontsize=7, frameon=False, title='reached / trials', title_fontsize=7)
+        fig.suptitle(f"{self.experiment_name} — climbing", fontsize=10)
+        fig.tight_layout()
+        plt.show()
+
+    def plot_ddrop_metrics(self, metrics=None):
+        """One dot per fly (its trials averaged) for each tested metric, by
+        treatment, with the treatment mean."""
+        metrics = list(metrics or ddrop.PRIMARY_METRICS + ddrop.SECONDARY_METRICS)
+        data = self.summarize()
+        data = data[data['Treatment'].astype(str).str.strip() != '']
+        if len(data) == 0:
+            raise ValueError("Nothing to plot: no fly in the analysis has a treatment.")
+        palette = self._ddrop_palette(data['Treatment'])
+        order = list(palette)
+        fig, axes = plt.subplots(1, len(metrics), figsize=(3.2 * len(metrics), 4),
+                                 squeeze=False)
+        for ax, metric in zip(axes[0], metrics):
+            values = data[['Treatment', metric]].copy()
+            values[metric] = pd.to_numeric(values[metric], errors='coerce')
+            values = values.dropna()
+            sns.stripplot(data=values, x='Treatment', y=metric, order=order, hue='Treatment',
+                          palette=palette, jitter=True, size=4, ax=ax, legend=False)
+            means = values.groupby('Treatment')[metric].mean()
+            for i, label in enumerate(order):
+                if label in means:
+                    ax.hlines(means[label], i - 0.25, i + 0.25, color='black', lw=1.5)
+            ax.set_title(ddrop.METRIC_LABELS.get(metric, metric), fontsize=9)
+            ax.set_xlabel('')
+            ax.set_ylabel(metric)
+            ax.tick_params(axis='x', labelrotation=30, labelsize=7)
+        fig.suptitle(f"{self.experiment_name} — per fly (n = {len(data)})", fontsize=10)
+        fig.tight_layout()
+        plt.show()
+
     def plot_trackers_xy(self,range_minutes=(0,0)):
         """
         Plot trackers' XY positions. This function automatically adjusts the X and Y positions based on the experimental design file.

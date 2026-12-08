@@ -406,6 +406,7 @@ global:
 |-------|---------------|
 | `Valence` | Two-choice light-preference assay. Tracking type `TWOCHOICETRACKER`; **Light/NoLight** counting regions (in that order, so positive PI = light-preference); phases **Acclimation (0–10) / Experiment (10–70) / Cooldown (70+)**; rig must be `arena_max` (36 regions, `T_0`–`T_35`), `colosseum` (24 regions, `T_0`–`T_23`), or `small_arena` (6 regions, `T_0`–`T_5`, one 6-well unit per recording); calibration from the rig preset only. |
 | `PairedOpenField` | Two flies of the same treatment per region of an open arena: social behaviour (proximity, Encounters) plus general health and behaviour (movement, walking, centrophobism, exploration). Tracking type `PAIRWISEINTERACTIONTRACKER`; the **Pair** is the unit of every result; phases **Acclimation / Experiment / Cooldown** (10, 70 by default); rig `small_arena`, `arena_max`, `colosseum` (preset calibration only) or `movie` (`fps` and `mm_per_pixel` required); regions are whatever the data holds; interaction distances default to `[4, 8, 10]` mm. See §4.1.1 and `docs/adr/0013`–`0016`. |
+| `DDrop` | Negative geotaxis: a chamber of tubes, one fly per tube, knocked down and filmed while the flies climb. Tracking type `DDROPTRACKER`; each drop is a **trial** with its own `<name>_Data_<N>.csv`; the **fly** is the unit of every result, its trials averaged; no phases (`facet_cutoffs` is refused); rig `ddrop` (0.079 mm/pixel, overridable). See §4.1.2 and `docs/adr/0022`. |
 
 For a type whose plate is fixed by the rig (like Valence), the Config Editor
 lays out the exact tracking regions when you choose the rig — 36 rows for Arena
@@ -521,6 +522,66 @@ A **Paired Open Field** experiment adds:
   Experiment phase, occupancy heatmaps, proximity over time, exploration
   curves and a thumbnail of every arena.
 
+#### 4.1.2 DDrop
+
+A DDrop recording folder holds the workbook (`<name>.xlsx`, whose ROI sheet
+gives each tube's rectangle) and one CSV per drop: `<anything>_Data_<N>.csv`,
+where **N is the trial number**. The CSVs need not share the workbook's name.
+Trials are expected to run 1, 2, 3, ...: a gap (say trial 1 missing) is
+reported in the experiment summary and the log, never refused, because the
+design maps trials by these numbers. Two files with one number are refused.
+
+Each tube is a tracking region, with its treatment in `tracking_regions` as
+usual. When the same chamber is dropped two or three times in a row, say so in
+a `trials:` section, naming the **fly** in each tube of each trial; the same
+fly id in several trials is the same fly dropped again, and its trials are
+averaged:
+
+```yaml
+global:
+  experiment_type: DDrop
+  tracking_rig: ddrop
+  observation_seconds: 15     # the seconds of each trial measured (default 15)
+  checkpoint_seconds: 3       # Sec3_mm, Sec6_mm, ... (default 3)
+tracking_regions:
+  T0: {experimental_factors: Control}
+  T1: {experimental_factors: Treated}
+trials:
+  1:
+    T0: {fly: 1}
+    T1: {fly: 2}
+  2:
+    T0: {fly: 1}
+    T1: {fly: 2}
+```
+
+A tube a trial does not name keeps its region's treatment and is a fly of its
+own (`trial<N>-<region>`). A trial's entry may also set the tube's
+`experimental_factors` for that trial alone. A fly must keep one treatment, and
+sit in one tube per trial; anything else is a validation error.
+
+Measured per tube per trial, from the frames DTrack tracked with High quality,
+height measured up from the bottom of the tube's ROI:
+
+- `SecFirstSeen`, `FirstSeenY_mm` — when and where the fly was first seen.
+- `SecTo25`, `SecTo50`, `SecTo75`, `SecTo90` — seconds until the fly first
+  passed that percentage of the tube. A height it never reached counts as the
+  whole observation, with `Reached<h>` = 0 (1 when it did), so slow flies stay
+  in the averages. A fly first seen above 25% was not knocked down:
+  `StartedHigh` is set and its latencies are left blank.
+- `MaxY_mm` — the highest climb above where it was first seen; `Sec3_mm`,
+  `Sec6_mm`, ... — the climb by each checkpoint (blank past the end of a short
+  trial).
+- `TotalYDist_mm`, `TotalUpDist_mm`, `AvgTop10Speed`, and the usual movement
+  measures: `AvgSpeed` (mm/s), `TotalDistance`, `PercWalking`, `PercResting`.
+
+`_Summary.csv` holds one row per fly, each measure the mean of its trials
+(`NTrials`, `NTrialsStartedHigh` say how many); `_Summary_PerTrial.csv` holds
+every tube of every trial. The statistics compare flies: `AvgSpeed` is the
+primary metric for now; `SecTo90`, `SecFirstSeen` and `PercResting` are
+tested as exploratory. A removed region (§9) removes its tube from every
+trial.
+
 The rest of §4.1 describes the fields a **Custom** experiment sets directly.
 
 #### `tracking_type`
@@ -536,6 +597,7 @@ unrecognized value is an error that lists the valid choices.
 | `TWOCHOICETRACKER` | Two-region choice assay — computes PI, percentage time, transitions |
 | `XCHOICETRACKER` | Multi-region assay along a linear axis — computes adjusted X position |
 | `PAIRWISEINTERACTIONTRACKER` | Proximity-based interaction scoring between pairs of tracked animals |
+| `DDROPTRACKER` | Climbing in tubes, one file per drop (trial) — see §4.1.2 |
 | `COUNTER` | Frame-count based occupancy (no continuous position) |
 | `TWOCHOICECOUNTER` | Counter-based two-region choice — PI and percentage |
 | `PAIRWISEINTERACTIONCOUNTER` | Counter-based pairwise interaction scoring |
@@ -557,6 +619,7 @@ their generic defaults, so double-check the spelling.
 | `colosseum` | 0.108 | |
 | `obscura` | 0.131 | |
 | `movie` | — | You **must** supply `fps` and `mm_per_pixel` manually |
+| `ddrop` | 0.079 | DDrop tubes; the older camera was 0.087 — set `mm_per_pixel` for it |
 
 > `fps` for all hardware rigs is read from the timestamps in the DTrack export
 > rather than set to a fixed value.  Only the `movie` rig requires an explicit

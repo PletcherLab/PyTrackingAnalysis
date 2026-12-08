@@ -87,7 +87,7 @@ def pof(tmp_path_factory):
 
 def test_registered_after_valence_so_valence_stays_the_default():
     names = [t.name for t in et.available_experiment_types()]
-    assert names == ["Custom", "Valence", "PairedOpenField"]
+    assert names == ["Custom", "Valence", "PairedOpenField", "DDrop"]
     assert et.get_experiment_type("pairedopenfield").display_name == \
         "Paired Open Field Experiment"
 

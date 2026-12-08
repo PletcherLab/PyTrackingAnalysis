@@ -4321,6 +4321,12 @@ class ProjectInfoDialog(QDialog):
         has_hypotheses = bool(t.permutation_stats)
         self._hypotheses_label.setVisible(has_hypotheses)
         self.hypotheses_edit.setVisible(has_hypotheses)
+        ## A DDrop trial lasts seconds (ADR-0022): no phases to cut.
+        if not t.has_phases:
+            self.cutoffs_edit.clear()
+            self.labels_edit.clear()
+        self.cutoffs_edit.setEnabled(t.has_phases)
+        self.labels_edit.setEnabled(t.has_phases)
 
     def _design_from_experiments(self, directory) -> dict:
         """Infer a design from the first experiment subdirectory (migration:

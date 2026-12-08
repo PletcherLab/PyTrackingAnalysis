@@ -1,0 +1,122 @@
+"""The DDrop Experiment Type: negative geotaxis, fly by fly (ADR-0022).
+
+A chamber of tubes, one fly per tube, is knocked down and filmed while the
+flies climb for a few seconds. Each drop is a Trial with its own data file;
+a fly may be dropped in several Trials, and the fly is the unit of every
+result. The measures belong to :mod:`pytrackinganalysis.ddrop` and the
+tracker; this module is the policy on top: the rig, the defaults, validation
+and the report text.
+"""
+
+from __future__ import annotations
+
+from .. import Parameters, config_validation, ddrop
+from .base import ExperimentType
+
+
+class DDropExperimentType(ExperimentType):
+    name = "DDrop"
+    display_name = "DDrop Experiment"
+
+    tracking_type = Parameters.TrackingType.DDROPTRACKER
+    allowed_rigs = ("ddrop",)
+    # A trial lasts seconds: there are no phases.
+    facet_cutoffs = None
+    has_phases = False
+    facets_fixed = False
+    required_counting_regions = None
+    # Two DDrop rigs have run with different cameras (0.079 and 0.087 mm per
+    # pixel in the lab's R code): the calibration is the user's to correct.
+    allow_calibration_override = True
+    region_counts = {}
+
+    # ---- report text --------------------------------------------------
+
+    def report_intro(self) -> str:
+        return ("Flies knocked to the bottom of their tubes and filmed while "
+                "they climbed (negative geotaxis). Each drop is a trial; a fly "
+                "dropped in several trials is the same fly, and every result "
+                "counts flies, each fly's trials averaged. Climbing is read "
+                "from how fast the fly moved, how soon it reached each height "
+                "(25, 50, 75 and 90% of the tube) and how high it got. A "
+                "height a fly never reached counts as the whole observation, "
+                "so slow flies are not dropped from the latencies; trials in "
+                "which a fly started above 25% of the tube were not knock-"
+                "downs and are left out of them.")
+
+    def report_sections(self, experiment) -> list:
+        from .. import report_figures
+        return report_figures.build_ddrop_sections(experiment)
+
+    def output_manifest(self) -> list[str]:
+        return ["_Summary.csv", "_Summary_PerTrial.csv", "_Stats.txt"]
+
+    def ai_summary_prompt(self) -> str:
+        return super().ai_summary_prompt() + (
+            "\n"
+            "\nAssay context (DDrop Experiment): flies were knocked to the "
+            "bottom of vertical tubes and filmed climbing for a fixed "
+            "observation (negative geotaxis). Each drop is a trial; flies "
+            "dropped in several trials were the same flies, and every number "
+            "is per fly, its trials averaged. AvgSpeed (mm/s) is the primary "
+            "metric; SecTo<h> is the seconds to first pass h% of the tube "
+            "(the whole observation when never reached, with Reached<h> the "
+            "share of trials that did); MaxY_mm is the highest climb above "
+            "the starting point; Sec<t>_mm the climb by t seconds. There are "
+            "no phases: describe the design as trials and flies. Secondary "
+            "metrics are exploratory."
+        )
+
+    # ---- validation ---------------------------------------------------
+
+    def validate(self, config: dict) -> list[str]:
+        global_cfg = config.get("global") or {}
+        problems: list[str] = []
+        problems += self._validate_owned_fields(global_cfg)
+        problems += self._validate_rig(global_cfg)
+        if global_cfg.get("facet_cutoffs") is not None:
+            problems.append(
+                f"{self.display_name}: a trial lasts seconds and has no phases; "
+                "remove facet_cutoffs (observation_seconds sets how much of "
+                "each trial is analysed).")
+        observation = global_cfg.get("observation_seconds",
+                                     ddrop.DEFAULT_OBSERVATION_SECONDS)
+        checkpoint = global_cfg.get("checkpoint_seconds",
+                                    ddrop.DEFAULT_CHECKPOINT_SECONDS)
+        numeric = all(isinstance(v, (int, float)) and not isinstance(v, bool)
+                      for v in (observation, checkpoint))
+        if numeric and observation > 0 and checkpoint > observation:
+            problems.append(
+                f"{self.display_name}: checkpoint_seconds ({checkpoint:g}) is "
+                f"longer than observation_seconds ({observation:g}), so no "
+                "height checkpoint would fall inside a trial.")
+        if not config.get("tracking_regions"):
+            problems.append(
+                f"{self.display_name}: no tracking_regions defined — list the "
+                "tubes (and each tube's treatment, unless trials: assigns them).")
+        return problems
+
+    # ---- new-project scaffold -----------------------------------------
+
+    def _knobs(self) -> dict:
+        """The yaml-overridable defaults, written into a new config so they
+        are visible where users already edit settings."""
+        return {"observation_seconds": int(ddrop.DEFAULT_OBSERVATION_SECONDS),
+                "checkpoint_seconds": int(ddrop.DEFAULT_CHECKPOINT_SECONDS)}
+
+    def scaffold_config(self) -> dict:
+        return {
+            "global": {"experiment_type": self.name, "tracking_rig": "ddrop",
+                       **self._knobs()},
+            "tracking_regions": {},
+        }
+
+    def build_config(self, *, rig=None, factors=None, **_) -> dict:
+        """Full DDrop config for the create wizard. Tubes come from the
+        recording, so tracking regions start empty; facets are never written."""
+        g: dict = {"experiment_type": self.name,
+                   "tracking_rig": config_validation.normalize_rig(rig) or "ddrop"}
+        if factors:
+            g["experimental_design_factors"] = dict(factors)
+        g.update(self._knobs())
+        return {"global": g, "tracking_regions": {}}

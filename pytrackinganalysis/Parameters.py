@@ -49,6 +49,10 @@ RIG_MM_PER_PIXEL = {
     'arena_max': 0.145,
     'colosseum': 0.108,
     'obscura': 0.131,
+    ## The lab's R default for "the latest DDrop with BlackFly"
+    ## (Arena_R_Code ParametersClass.DDrop); the older 14-tube rig's
+    ## scripts used 0.087, set as mm_per_pixel when analysing those.
+    'ddrop': 0.079,
 }
 
 ## Every rig preset reads frame timing from the DTrack MSec column.
@@ -70,6 +74,10 @@ class Parameters:
         self.tracking_details = TrackingTypeDetails(tracking_type)
         self.interaction_distance_mm = [8]
         self.set_pairwise_defaults()
+        ## DDrop (ADR-0022): the seconds of each trial analysed, and the
+        ## spacing of the climb checkpoints (Sec3_mm, Sec6_mm, ...).
+        self.observation_seconds = 15.0
+        self.checkpoint_seconds = 3.0
 
     def set_pairwise_defaults(self):
         """Pair-proximity and open-field settings (ADR-0014, ADR-0015).
@@ -202,8 +210,10 @@ class Parameters:
             interaction_distances=None, merge_distance_mm=None,
             encounter_hysteresis_mm=None, encounter_gap_s=None,
             encounter_min_s=None, wall_zone_mm=None, fly_length_mm=None,
-            fly_width_mm=None):
-        for name, value in (('merge_distance_mm', merge_distance_mm),
+            fly_width_mm=None, observation_seconds=None, checkpoint_seconds=None):
+        for name, value in (('observation_seconds', observation_seconds),
+                            ('checkpoint_seconds', checkpoint_seconds),
+                            ('merge_distance_mm', merge_distance_mm),
                             ('encounter_hysteresis_mm', encounter_hysteresis_mm),
                             ('encounter_gap_s', encounter_gap_s),
                             ('encounter_min_s', encounter_min_s),
