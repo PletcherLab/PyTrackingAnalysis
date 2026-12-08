@@ -349,8 +349,20 @@ class QcViewerWindow(QMainWindow):
         self._log.append_line(str(self._exp))
         self._refresh_table()
         self._show_qc_artifacts()
-        self._removals_panel.load(path, config_region_names(path),
+        self._removals_panel.load(path, self._region_names(path, exp),
                                   list(exp.arena.trackers.keys()))
+
+    @staticmethod
+    def _region_names(path: Path, exp) -> list[str]:
+        """The regions to offer for removal: the config's, or, where it
+        lists none, the recording's own. A DDrop config lists none: its
+        tubes come from the trial files (ADR-0025)."""
+        names = config_region_names(path)
+        if names:
+            return names
+        from natsort import natsorted
+
+        return natsorted({str(t.tracking_region_id) for t in exp.arena.trackers.values()})
 
     def _apply_qc_cutoff(self, exp) -> None:
         """Adopt the project's QC cutoff for the row tints and the summary line."""

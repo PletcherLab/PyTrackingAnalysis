@@ -596,10 +596,12 @@ _Avoid_: climbing assay, RING (a different apparatus), geotaxis experiment
 **Trial**:
 One drop of a DDrop chamber, recorded as its own data file
 `<name>_Data_<N>.csv`; N is the trial number the design maps by. Trials are
-numbered 1, 2, 3, ... — a gap is reported, never refused. A tube in a Trial
-gets its region's treatment and a fly of its own unless the config's
-`trials:` section names them; one Trial holds many tubes, so a Trial is not
-a Replicate (one recording folder, all its Trials, is) (ADR-0022).
+numbered 1, 2, 3, ... — a gap is reported, never refused. Each tube in a
+Trial gets its fly and treatment from the config's `trials:` section, the
+whole of a DDrop design (`tracking_regions` stays empty); a tube it does not
+name is unassigned, a fly of its own. One Trial holds many tubes, so a Trial
+is not a Replicate (one recording folder, all its Trials, is) (ADR-0022,
+ADR-0025).
 _Avoid_: run (LabData's word for a recording), drop file, replicate
 
 **DDrop Fly**:

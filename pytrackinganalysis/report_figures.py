@@ -492,21 +492,18 @@ def _arena_figure(plot):
 
 def build_ddrop_sections(experiment) -> list:
     """DDrop report blocks (ADR-0022): the climb by treatment, then the
-    tested metrics fly by fly. A block that cannot be drawn is skipped."""
+    analyses a Project report shows too, the key measures fly by fly first.
+    A block that cannot be drawn is skipped."""
     from . import ddrop
 
     arena = experiment.arena
-    tested = ", ".join(ddrop.PRIMARY_METRICS + ddrop.SECONDARY_METRICS)
     blocks: list = []
     for plot, title, caption in (
             (arena.plot_ddrop_climbing, "Climbing",
              "Left: median height in the tube over every trial in the analysis "
              "(band: the middle half of trials); a fly not yet seen counts as "
              "at the bottom. Right: the share of knock-down trials in which "
-             f"the fly had passed {max(ddrop.CLIMB_HEIGHTS)}% of the tube."),
-            (arena.plot_ddrop_metrics, "Tested metrics, per fly",
-             f"One dot per fly, its trials averaged ({tested}); black bar = "
-             "treatment mean.")):
+             f"the fly had passed {max(ddrop.CLIMB_HEIGHTS)}% of the tube."),):
         try:
             blocks.append(_fig_to_block(_arena_figure(plot), title=title,
                                         caption=caption))
@@ -534,9 +531,26 @@ def ddrop_analysis_blocks(flies, trials, observation, title,
     A block that cannot be built is skipped."""
     from . import ddrop_analysis as da
 
+    from . import ddrop
+
     project = "Experiment" in getattr(flies, "columns", []) \
         and flies["Experiment"].nunique() > 1
     blocks: list = []
+
+    try:
+        measures = ddrop.report_metrics(flies.columns)
+        blocks.append(_fig_to_block(
+            da.metrics_figure(flies, measures, title),
+            title="Key measures, per fly",
+            caption="One dot per fly, its trials averaged"
+                    + (", every replicate's flies pooled" if project else "")
+                    + "; black bar = treatment mean. "
+                    + "; ".join(f"{name}: {ddrop.metric_label(name)}"
+                                for name in measures)
+                    + ". Latencies count only the trials the fly was knocked "
+                      "down in."))
+    except Exception:  # noqa: BLE001
+        plt.close("all")
 
     tests = []
     if trials is not None:

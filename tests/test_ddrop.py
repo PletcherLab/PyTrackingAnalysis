@@ -1,9 +1,10 @@
-"""The DDrop Experiment (ADR-0022): trial files, the per-trial design, the
-climbing measures and the per-fly averaging, end to end over a synthetic
-recording written to disk.
+"""The DDrop Experiment (ADR-0022, ADR-0025): trial files, the per-trial
+design, the climbing measures and the per-fly averaging, end to end over a
+synthetic recording written to disk.
 
 The recording has three tubes (400 px tall at 0.1 mm per pixel: 40 mm) and
-three trial files, numbered 1, 2 and 4 (so the numbering is reported):
+three trial files, numbered 1, 2 and 4 (so the numbering is reported). The
+design gives every tube of every trial its treatment:
 
 * T_0 (Ctrl)    — climbs steadily in every trial: fly A in trials 1 and 2.
 * T_1 (Treated) — stalls at 75% of the tube: fly B in trials 1 and 2.
@@ -203,38 +204,84 @@ def test_old_exports_name_the_region_name(tmp_path):
 # The trials: design and its validation
 # ---------------------------------------------------------------------------
 
+#: Each tube's treatment, the same in every trial of the synthetic recording.
+_TUBE_TREATMENT = {"T_0": "Ctrl", "T_1": "Treated", "T_2": "Treated"}
+
+
+def _design(flies=None, trials=(1, 2, 4)):
+    """``trials:`` giving every tube of *trials* its treatment, and the fly
+    *flies* names (``{(trial, tube): fly}``)."""
+    out: dict = {}
+    for trial in trials:
+        for tube, treatment in _TUBE_TREATMENT.items():
+            fly = (flies or {}).get((trial, tube))
+            entry = {"experimental_factors": treatment}
+            out.setdefault(trial, {})[tube] = entry if fly is None else {"fly": fly, **entry}
+    return out
+
+
 def _config(trials=None, **global_extra):
     config = {
         "global": {"experiment_type": "DDrop", "tracking_rig": "ddrop", **global_extra},
-        "tracking_regions": {"T_0": {"experimental_factors": "Ctrl"},
-                             "T_1": {"experimental_factors": "Treated"},
-                             "T_2": {"experimental_factors": "Treated"}},
+        "tracking_regions": {},
     }
     if trials is not None:
         config["trials"] = trials
     return config
 
 
-def test_a_tube_takes_its_regions_treatment_and_a_fly_of_its_own():
-    config = _config({1: {"T_0": {"fly": "A"}},
-                      2: {"T_0": {"fly": "A"}, "T_1": {"experimental_factors": "Ctrl"}}})
+def test_a_tube_takes_its_trials_treatment_and_fly():
+    config = _config({1: {"T_0": {"fly": "A", "experimental_factors": "Ctrl"}},
+                      2: {"T_1": {"experimental_factors": "Treated"}}})
     trials = ddrop.read_trials(config)
-    regions = ddrop.region_treatments(config)
-    assert ddrop.assignment(trials, regions, 1, "T_0") == ("Ctrl", "A")
-    assert ddrop.assignment(trials, regions, 2, "T_1") == ("Ctrl", "trial2-T_1")
-    assert ddrop.assignment(trials, regions, 3, "T_2") == ("Treated", "trial3-T_2")
+    assert ddrop.assignment(trials, 1, "T_0") == ("Ctrl", "A")
+    assert ddrop.assignment(trials, 2, "T_1") == ("Treated", "trial2-T_1")
+    ## A tube the design does not name: unassigned, a fly of its own.
+    assert ddrop.assignment(trials, 3, "T_2") == ("", "trial3-T_2")
+
+
+def test_flies_are_counted_by_treatment():
+    config = _config(_design({(1, "T_0"): "A", (2, "T_0"): "A"}, trials=(1, 2)))
+    assert ddrop.config_flies_by_treatment(config) == {"Ctrl": 1, "Treated": 4}
 
 
 def test_a_valid_design_has_no_problems():
-    config = _config({1: {"T_0": {"fly": 7}, "T_1": {"fly": 8}},
-                      "2": {"T_0": {"fly": 7}, "T_1": {"fly": 8}}})
+    config = _config({1: {"T_0": {"fly": 7, "experimental_factors": "Ctrl"},
+                          "T_1": {"fly": 8, "experimental_factors": "Treated"}},
+                      "2": {"T_0": {"fly": 7, "experimental_factors": "Ctrl"},
+                            "T_1": {"fly": 8, "experimental_factors": "Treated"}}})
+    assert config_validation.validate_config(config) == []
+
+
+def test_a_config_with_no_tracking_regions_is_valid():
+    config = _config(_design())
+    del config["tracking_regions"]
+    assert config_validation.validate_config(config) == []
+
+
+@pytest.mark.parametrize("regions, expected", [
+    ({"T_0": {"experimental_factors": "Ctrl"}}, "trial by trial in trials:"),
+    ({"T_0": {"y_location_multiplier": 1}}, "fixed (x 1, y -1)"),
+    ({"T_0": {"x_location_multiplier": -1}}, "fixed (x 1, y -1)"),
+])
+def test_tracking_regions_say_nothing_for_ddrop(regions, expected):
+    config = _config(_design())
+    config["tracking_regions"] = regions
+    problems = config_validation.validate_config(config)
+    assert any(expected in p for p in problems), problems
+
+
+def test_the_fixed_multipliers_may_be_written():
+    config = _config(_design())
+    config["tracking_regions"] = {"T_0": {"x_location_multiplier": 1,
+                                          "y_location_multiplier": -1}}
     assert config_validation.validate_config(config) == []
 
 
 @pytest.mark.parametrize("trials, expected", [
     ({1: {"T_0": {"fly": "A"}, "T_1": {"fly": "A"}}}, "two tubes of trial 1"),
-    ({1: {"T_0": {"fly": "A"}}, 2: {"T_1": {"fly": "A"}}}, "keeps one treatment"),
-    ({1: {"T_9": {"fly": "A"}}}, "not one of the tracking_regions"),
+    ({1: {"T_0": {"fly": "A", "experimental_factors": "Ctrl"}},
+      2: {"T_1": {"fly": "A", "experimental_factors": "Treated"}}}, "keeps one treatment"),
     ({"first": {"T_0": {"fly": "A"}}}, "not a trial number"),
     ({1: {"T_0": {"flies": "A"}}}, "unknown key"),
     ({1: {"T_0": {"fly": ""}}}, "must be a fly id"),
@@ -275,13 +322,22 @@ def test_the_type_refuses(extra, expected):
     assert any(expected in p for p in problems), problems
 
 
-def test_a_new_config_is_valid_once_its_tubes_are_listed():
+def test_a_new_config_is_valid_as_built():
     t = et.get_experiment_type("DDrop")
     config = t.build_config(rig="ddrop", factors={"Genotype": ["Ctrl", "Treated"]})
     assert config["global"]["tracking_rig"] == "ddrop"
     assert "facet_cutoffs" not in config["global"]
-    config["tracking_regions"] = {"T_0": {"experimental_factors": "Ctrl"}}
+    assert config["tracking_regions"] == {}
     assert config_validation.validate_config(config) == []
+
+
+def test_a_ddrop_config_is_summarized_by_trials_and_flies():
+    from pytrackinganalysis import config_summary
+
+    rows = dict(config_summary.summarize(_config(_design({(1, "T_0"): "A"}))))
+    assert rows["Trials named"] == "3"
+    assert rows["Flies"] == "Ctrl ×3, Treated ×6"
+    assert "Tracking regions" not in rows
 
 
 def test_metric_tiers():
@@ -331,8 +387,8 @@ def write_ddrop_recording(root, trials=None, global_extra=None):
     return root
 
 
-_REPEATED = {1: {"T_0": {"fly": "A"}, "T_1": {"fly": "B"}},
-             2: {"T_0": {"fly": "A"}, "T_1": {"fly": "B"}}}
+_REPEATED = _design({(1, "T_0"): "A", (2, "T_0"): "A",
+                     (1, "T_1"): "B", (2, "T_1"): "B"})
 
 
 @pytest.fixture(scope="module")
@@ -346,6 +402,29 @@ def test_one_tracker_per_tube_per_trial(drop):
     assert len(names) == 9
     assert names[:3] == ["T_0_0_trial1", "T_1_0_trial1", "T_2_0_trial1"]
     assert drop.arena.trial_files.trials == [1, 2, 4]
+
+
+def test_every_tube_has_the_fixed_multipliers(drop):
+    for tracker in drop.arena.trackers.values():
+        design = tracker.tracking_region_design.iloc[0]
+        assert (design["XLocationMultiplier"], design["YLocationMultiplier"]) == (1, -1)
+
+
+def test_a_tube_the_design_names_that_its_file_lacks_is_noted(tmp_path):
+    trials = _design()
+    trials[2]["T_9"] = {"experimental_factors": "Ctrl"}
+    root = write_ddrop_recording(tmp_path, trials)
+    notes = " ".join(ExperimentMod.Experiment(str(root)).arena.ddrop_notes)
+    assert "trials: names T_9 in trial(s) 2, but that file has no tracking region T_9" in notes
+
+
+def test_a_tube_the_design_leaves_out_is_unassigned(tmp_path):
+    trials = _design()
+    del trials[4]["T_2"]
+    root = write_ddrop_recording(tmp_path, trials)
+    flies = ExperimentMod.Experiment(str(root)).arena.summarize(per_trial=True)
+    row = flies.loc[flies["Name"] == "T_2_0_trial4"].iloc[0]
+    assert row["Treatment"] == "" and row["Fly"] == "trial4-T_2"
 
 
 def test_the_load_reports_what_is_odd(drop):
@@ -404,6 +483,8 @@ def test_run_analysis_writes_the_manifest(tmp_path, monkeypatch):
     summary = (root / "analysis" / f"{name}_experiment_summary.txt").read_text(
         encoding="utf-8")
     assert "Flies : 7 in 9 tube-trials; 2 dropped in more than one trial" in summary
+    assert "Flies by treatment : Ctrl ×2, Treated ×5" in summary
+    assert "Location multipliers : fixed for DDrop, x=+1, y=-1" in summary
     ## The DDrop analyses (ADR-0023) follow the metrics.
     assert "DDrop analyses (exploratory" in stats
     effects = pd.read_csv(root / "analysis" / f"{name}_DDrop_Effects.csv")
@@ -431,3 +512,52 @@ def test_a_project_pools_the_replicates_trials(tmp_path):
     text = (Path(project.analysis_path) / "Drops_Stats.txt").read_text(encoding="utf-8")
     assert "DDrop analyses (exploratory" in text
     assert "stratified by replicate" in text
+
+    ## The Project report plots the key measures, every replicate's flies
+    ## pooled (Scott, 2026-12-08).
+    report = project.build_report_model(include_ai_summary=False)
+    figure = next(b for b in report.blocks
+                  if getattr(b, "title", "") == "Key measures, per fly")
+    assert "every replicate's flies pooled" in figure.caption
+    assert "Sec15_mm: climb by 15 s (mm)" in figure.caption
+
+
+def test_the_reports_plot_the_five_key_measures():
+    columns = ddrop.climb_columns() + ["AvgSpeed", "PercResting", "Treatment"]
+    assert ddrop.report_metrics(columns) == [
+        "SecFirstSeen", "AvgSpeed", "TotalUpDist_mm", "SecTo90", "Sec15_mm"]
+    ## The climb by the end of the observation, whatever its length.
+    assert ddrop.report_metrics(ddrop.climb_columns(2, 10))[-1] == "Sec10_mm"
+
+
+def test_the_recording_report_plots_them_too(drop):
+    import matplotlib
+    matplotlib.use("Agg")
+    from pytrackinganalysis import report_figures
+
+    titles = [getattr(b, "title", "") for b in report_figures.build_ddrop_sections(drop)]
+    assert titles.count("Key measures, per fly") == 1
+    assert "Tested metrics, per fly" not in titles
+
+
+def test_movement_thresholds_are_noted_as_unused():
+    config = _config(_design(), min_transitions=5, min_movement=140)
+    assert config_validation.validate_config(config) == []
+    assert ("min_transitions and min_movement are not used by a DDrop Experiment "
+            "and are ignored; remove them from global:."
+            in config_validation.config_warnings(config))
+
+
+def test_a_project_design_stating_unused_thresholds_still_loads(tmp_path):
+    """A DDrop Project made in the old dialog carried Valence's
+    min_transitions 5 and min_movement 140; neither means anything for
+    DDrop, so they cannot make a replicate differ from the design."""
+    from pytrackinganalysis import project as prj
+
+    prj.create_project_file(str(tmp_path), "Drops", design={"global": {
+        "experiment_type": "DDrop", "min_transitions": 5, "min_movement": 140}})
+    write_ddrop_recording(tmp_path / "Run1", _REPEATED)
+    project = prj.Project(str(tmp_path))
+    assert project.experiment_names == ["Run1"]
+    assert any("min_transitions and min_movement in project.yaml's design are "
+               "not used by a DDrop Experiment" in w for w in project.warnings)

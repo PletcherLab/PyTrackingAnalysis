@@ -32,6 +32,8 @@ are matched ignoring case, spaces and underscores:
 A `Trial` or `Run` column makes each row a tube in a Trial, with `Fly`. Only a
 DDrop experiment takes it. Each tube's treatment is the one it has in most of
 its Trials (the earliest on a tie), and a Trial that differs keeps its own.
+*(Superseded 2026-12-07 by ADR-0025: every row keeps its own levels, and a
+DDrop design needs the Trial column.)*
 Importing Trials replaces the Trials tab's rows, so fly ids from two sources
 cannot collide. Tubes the file does not name keep their treatments; tubes it
 names that the table lacks are added. A level the design does not declare is

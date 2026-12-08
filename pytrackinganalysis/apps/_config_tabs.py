@@ -1896,18 +1896,19 @@ def _fly_value(text: str):
 
 
 class TrialsTab(QWidget):
-    """A DDrop recording's trials (ADR-0022): which fly each tube held in
-    each trial, and a treatment of its own where it is not the tube's.
+    """A DDrop recording's design, trial by trial (ADR-0022, ADR-0025): which
+    fly each tracking region (tube) held in each trial, and its treatment.
 
-    One row per trial and tube: the trials are the recording's trial files
-    (``<name>_Data_<N>.csv``) and any the config names or the user adds; the
-    tubes are the Tracking regions tab's. A blank Fly is a fly of its own,
-    dropped once; a blank factor is the tube's level. Only rows that say
-    something are saved, as ``trials: {N: {tube: {fly, experimental_factors}}}``,
-    and a row nobody touched is written back exactly as it was read.
+    One row per trial and tracking region: the trials are the recording's
+    trial files (``<name>_Data_<N>.csv``) and any the config names or the
+    user adds; the tracking regions are the recording's. A blank Fly is a fly
+    of its own, dropped once; a blank factor leaves the tube without a level
+    (unassigned). Only rows that say something are saved, as
+    ``trials: {N: {region: {fly, experimental_factors}}}``, and a row nobody
+    touched is written back exactly as it was read.
     """
 
-    _FIXED_LEFT = 3  # "Trial", "Tube", "Fly"
+    _FIXED_LEFT = 3  # "Trial", "Tracking region", "Fly"
     _ENTRY_KEYS = ("fly", "experimental_factors")
 
     def __init__(self, global_tab: GlobalTab, tracking_tab: TrackingRegionsTab):
@@ -1915,9 +1916,9 @@ class TrialsTab(QWidget):
         self._global_tab = global_tab
         self._tracking_tab = tracking_tab
         self._factors: dict[str, list[str]] = global_tab.get_factors()
-        #: (trial, tube) → what the row says: ``fly`` (text, "" = its own),
-        #: ``factors`` (factor → level, "" = the tube's), and the entry as
-        #: read (``raw``) with its factors split (``raw_factors``).
+        #: (trial, region) → what the row says: ``fly`` (text, "" = its own),
+        #: ``factors`` (factor → level, "" = none), and the entry as read
+        #: (``raw``) with its factors split (``raw_factors``).
         self._entries: dict[tuple[int, str], dict] = {}
         #: Each trial's key as read (``1`` or ``"1"``), so a save keeps it.
         self._trial_keys: dict[int, object] = {}
@@ -1925,16 +1926,20 @@ class TrialsTab(QWidget):
         self._added: set[int] = set()
         #: The recording's trial numbers, and what to say about them.
         self._data_trials: list[int] = []
+        #: Treatments an older config gave a region in ``tracking_regions``:
+        #: each of its rows starts with one, once (ADR-0025).
+        self._region_levels: dict[str, str] = {}
+        self._from_region: set[tuple[int, str]] = set()
         self.trials_source = None
         self._rendering = False
 
         layout = QVBoxLayout(self)
         info_row = QHBoxLayout()
         info = QLabel(
-            "Each row is one tube in one trial (one _Data_<N>.csv file). Give "
-            "a tube dropped again the same Fly as before: a fly's trials are "
-            "averaged. A blank Fly is a fly of its own; a blank factor is the "
-            "tube's level on the Tracking regions tab.")
+            "Each row is one tracking region (tube) in one trial (one "
+            "_Data_<N>.csv file), with the fly it held and that fly's "
+            "treatment. Give a fly dropped again the same Fly as before: a "
+            "fly's trials are averaged. A blank Fly is a fly of its own.")
         info.setWordWrap(True)
         info_row.addWidget(info, 1)
         info_row.addWidget(HelpButton("ddrop", tooltip="DDrop trials and flies"))
@@ -1943,17 +1948,23 @@ class TrialsTab(QWidget):
         btn_row = QHBoxLayout()
         self.same_btn = QPushButton("Same flies as the trial before")
         self.same_btn.setToolTip(
-            "For each trial with a row selected: every tube holds the fly it "
-            "held in the trial before (numbered 1, 2, 3, ... where that trial "
-            "named none), with its treatment.")
+            "For each trial with a row selected: every tracking region holds "
+            "the fly it held in the trial before (numbered 1, 2, 3, ... where "
+            "that trial named none), with its treatment.")
         self.same_btn.clicked.connect(self.same_flies_as_before)
+        self.same_treatments_btn = QPushButton("Same treatments as the trial before")
+        self.same_treatments_btn.setToolTip(
+            "For each trial with a row selected: every tracking region takes "
+            "the treatment it had in the trial before, with new flies. Select "
+            "every row to carry one trial's layout through all the trials after it.")
+        self.same_treatments_btn.clicked.connect(self.same_treatments_as_before)
         add_btn = QPushButton("Add trial")
         add_btn.setToolTip("A trial whose file is not in the data folder yet.")
         add_btn.clicked.connect(self.add_trial)
         clear_btn = QPushButton("Clear selected")
         clear_btn.setToolTip(
-            "Blank the selected rows: a fly of its own, the tube's treatment. "
-            "An added trial goes when all of its rows are cleared.")
+            "Blank the selected rows: a fly of its own, no treatment. An "
+            "added trial goes when all of its rows are cleared.")
         clear_btn.clicked.connect(self.clear_selected)
         self.import_btn = QPushButton("Import design CSV…")
         self.import_btn.setToolTip(
@@ -1964,9 +1975,8 @@ class TrialsTab(QWidget):
         self.export_btn.setToolTip(
             "Write every row here as a CSV: a template to fill in a "
             "spreadsheet and import again.")
-        btn_row.addWidget(self.same_btn)
-        btn_row.addWidget(add_btn)
-        btn_row.addWidget(clear_btn)
+        for button in (self.same_btn, self.same_treatments_btn, add_btn, clear_btn):
+            btn_row.addWidget(button)
         btn_row.addStretch()
         btn_row.addWidget(self.import_btn)
         btn_row.addWidget(self.export_btn)
@@ -1994,11 +2004,8 @@ class TrialsTab(QWidget):
     # The rows
     # ------------------------------------------------------------------
 
-    def _analysed_col(self) -> int:
-        return self._FIXED_LEFT + len(self._factors)
-
     def _apply_columns(self) -> None:
-        headers = ["Trial", "Tube", "Fly", *self._factors, "As analysed"]
+        headers = ["Trial", "Tracking region", "Fly", *self._factors]
         self.table.setColumnCount(len(headers))
         self.table.setHorizontalHeaderLabels(headers)
         h = self.table.horizontalHeader()
@@ -2006,13 +2013,11 @@ class TrialsTab(QWidget):
             h.setSectionResizeMode(col, QHeaderView.ResizeMode.ResizeToContents)
         for i in range(len(self._factors)):
             h.setSectionResizeMode(self._FIXED_LEFT + i, QHeaderView.ResizeMode.Stretch)
-        h.setSectionResizeMode(self._analysed_col(), QHeaderView.ResizeMode.Stretch)
         tips = {2: "The fly's id: a number or a name. The same id in two trials "
-                   "is the same fly, dropped again. Blank: a fly of its own.",
-                self._analysed_col(): "The fly and treatment the analysis "
-                                      "will give this tube in this trial."}
+                   "is the same fly, dropped again. Blank: a fly of its own."}
         for i in range(len(self._factors)):
-            tips[self._FIXED_LEFT + i] = "Blank: the tube's level."
+            tips[self._FIXED_LEFT + i] = ("The fly's level. Blank: none, and the "
+                                          "statistics leave the fly out.")
         for col, tip in tips.items():
             item = self.table.horizontalHeaderItem(col)
             if item is not None:
@@ -2028,14 +2033,24 @@ class TrialsTab(QWidget):
                 "extras": None, "other": {}}
 
     def _entry(self, trial: int, tube: str) -> dict:
-        return self._entries.setdefault((trial, tube), self._blank())
+        key = (trial, tube)
+        if key not in self._entries:
+            entry = self._entries[key] = self._blank()
+            if tube in self._region_levels and key not in self._from_region:
+                ## An older config's region treatment, now this row's own.
+                self._from_region.add(key)
+                entry["factors"], entry["extras"] = _split_levels(
+                    self._region_levels[tube], self._factors)
+        return self._entries[key]
 
     @staticmethod
     def _says_something(entry: dict) -> bool:
-        return bool(entry["fly"] or any(entry["factors"].values())
+        return bool(entry["fly"] or any(entry["factors"].values()) or entry["extras"]
                     or entry["raw"] is not None or entry["other"])
 
     def tubes(self) -> list[str]:
+        """The recording's tracking regions (the hidden Tracking regions
+        table, which the editor fills from the data)."""
         return self._tracking_tab.region_names()
 
     def trials(self) -> list[int]:
@@ -2053,33 +2068,22 @@ class TrialsTab(QWidget):
             rows += [(trial, tube) for tube in tubes + named]
         return rows
 
-    def _tube_treatments(self) -> dict[str, str]:
-        regions = self._tracking_tab.dump().get("tracking_regions") or {}
-        return {name: str((body or {}).get("experimental_factors", "") or "")
-                for name, body in regions.items()}
-
-    def _treatment(self, entry: dict, tube_treatment: str):
+    def _treatment(self, entry: dict):
         """What the entry saves as ``experimental_factors``, or None for
-        "the tube's": the text as read while its levels are untouched, else
-        each factor's level here or, left blank, the tube's."""
+        none: the text as read while its levels are untouched, else each
+        factor's level, then the tokens no factor has."""
         levels = {f: v for f, v in entry["factors"].items() if v}
         if entry["raw"] is not None and levels == entry["raw_factors"]:
             return entry["raw"]
-        if not levels:
-            return None
-        tube_levels, tube_extras = _split_levels(tube_treatment, self._factors)
-        parts = [entry["factors"].get(f) or tube_levels.get(f, "") for f in self._factors]
-        extras = entry["extras"] if entry["extras"] is not None else tube_extras
-        return ", ".join(p for p in [*parts, *extras] if p)
+        parts = [levels.get(f, "") for f in self._factors]
+        text = ", ".join(p for p in [*parts, *(entry["extras"] or [])] if p)
+        return text or None
 
     def _render(self) -> None:
-        """Rebuild the table from the entries, the trials and the tubes."""
-        from .. import ddrop
-
+        """Rebuild the table from the entries, the trials and the regions."""
         self._rendering = True
         try:
             self.table.setRowCount(0)
-            treatments = self._tube_treatments()
             for trial, tube in self._rows():
                 entry = self._entry(trial, tube)
                 r = self.table.rowCount()
@@ -2100,59 +2104,27 @@ class TrialsTab(QWidget):
                     combo.currentTextChanged.connect(
                         lambda text, key=(trial, tube), f=fname: self._set_level(key, f, text))
                     self.table.setCellWidget(r, self._FIXED_LEFT + i, combo)
-                item = QTableWidgetItem()
-                item.setFlags(Qt.ItemFlag.ItemIsSelectable | Qt.ItemFlag.ItemIsEnabled)
-                self.table.setItem(r, self._analysed_col(), item)
-                self._show_analysed(r, entry, treatments, ddrop)
         finally:
             self._rendering = False
-        self._show_problems()
-
-    def _show_analysed(self, row: int, entry: dict, treatments: dict, ddrop) -> None:
-        trial, tube = self.table.item(row, 0).data(Qt.ItemDataRole.UserRole)
-        treatment = self._treatment(entry, treatments.get(tube, ""))
-        if treatment is None:
-            treatment = treatments.get(tube, "")
-        fly = entry["fly"] or ddrop.default_fly(trial, tube)
-        item = self.table.item(row, self._analysed_col())
-        was, self._rendering = self._rendering, True
-        try:
-            item.setText(f"fly {fly} · {treatment.strip() or 'no treatment'}")
-        finally:
-            self._rendering = was
-
-    def _row_of(self, key) -> int:
-        for r in range(self.table.rowCount()):
-            item = self.table.item(r, 0)
-            if item is not None and item.data(Qt.ItemDataRole.UserRole) == key:
-                return r
-        return -1
-
-    def _changed(self, key) -> None:
-        from .. import ddrop
-
-        row = self._row_of(key)
-        if row >= 0:
-            self._show_analysed(row, self._entries[key], self._tube_treatments(), ddrop)
         self._show_problems()
 
     def _set_level(self, key, factor: str, level: str) -> None:
         if self._rendering:
             return
         self._entry(*key)["factors"][factor] = level
-        self._changed(key)
+        self._show_problems()
 
     def _on_item_changed(self, item: QTableWidgetItem) -> None:
         if self._rendering or item.column() != 2:
             return
         key = self.table.item(item.row(), 0).data(Qt.ItemDataRole.UserRole)
         self._entry(*key)["fly"] = item.text().strip()
-        self._changed(key)
+        self._show_problems()
 
     def _show_problems(self) -> None:
         from .. import ddrop
 
-        config = {**self._tracking_tab.dump(), **self.dump()}
+        config = self.dump()
         problems = ddrop.trial_problems(config) if config.get("trials") else []
         shown = problems[:6]
         if len(problems) > len(shown):
@@ -2171,19 +2143,25 @@ class TrialsTab(QWidget):
         used = [int(e["fly"]) for e in self._entries.values() if e["fly"].isdigit()]
         return max(used, default=0) + 1
 
-    def same_flies_as_before(self) -> None:
-        """Every selected trial's tubes hold the flies of the trial before."""
+    def _chosen_after_first(self, title: str) -> list[int]:
+        """The trials with a row selected, but the first trial; [] (said)
+        when none is left."""
         from PyQt6.QtWidgets import QMessageBox
 
-        chosen = sorted({trial for trial, _ in self._selected_keys()})
         trials = self.trials()
-        chosen = [t for t in chosen if trials.index(t) > 0]
+        chosen = [t for t in sorted({trial for trial, _ in self._selected_keys()})
+                  if trials.index(t) > 0]
         if not chosen:
             QMessageBox.information(
-                self, "Same flies as the trial before",
-                "Select a row of each trial whose tubes were dropped again "
-                "after the trial before it (not the first trial).")
-            return
+                self, title,
+                "Select a row of each trial to fill from the trial before it "
+                "(not the first trial).")
+        return chosen
+
+    def same_flies_as_before(self) -> None:
+        """Every selected trial's regions hold the flies of the trial before."""
+        chosen = self._chosen_after_first("Same flies as the trial before")
+        trials = self.trials()
         for trial in chosen:
             before = trials[trials.index(trial) - 1]
             for tube in self.tubes():
@@ -2193,7 +2171,24 @@ class TrialsTab(QWidget):
                 now = self._entry(trial, tube)
                 now.update(copy.deepcopy({k: earlier[k] for k in
                                           ("fly", "factors", "raw", "raw_factors", "extras")}))
-        self._render()
+        if chosen:
+            self._render()
+
+    def same_treatments_as_before(self) -> None:
+        """Every selected trial's regions take the treatments they had in the
+        trial before, each with a fly of its own."""
+        chosen = self._chosen_after_first("Same treatments as the trial before")
+        trials = self.trials()
+        for trial in chosen:
+            before = trials[trials.index(trial) - 1]
+            for tube in self.tubes():
+                earlier = self._entry(before, tube)
+                now = self._entry(trial, tube)
+                now.update(copy.deepcopy({k: earlier[k] for k in
+                                          ("factors", "raw", "raw_factors", "extras")}))
+                now["fly"] = ""
+        if chosen:
+            self._render()
 
     def add_trial(self) -> None:
         trials = self.trials()
@@ -2203,7 +2198,7 @@ class TrialsTab(QWidget):
     def clear_selected(self) -> None:
         keys = self._selected_keys()
         for key in keys:
-            self._entries.pop(key, None)
+            self._entries[key] = self._blank()
         for trial in {t for t, _ in keys} & self._added:
             if trial not in self._data_trials and all(
                     (t, tube) in keys for t, tube in self._rows() if t == trial):
@@ -2211,11 +2206,11 @@ class TrialsTab(QWidget):
         self._render()
 
     def apply_design(self, trials: dict) -> None:
-        """Take *trials* (``(trial, tube)`` → ``{"fly", "levels"}``, as
+        """Take *trials* (``(trial, region)`` → ``{"fly", "levels"}``, as
         :func:`pytrackinganalysis.design_csv.read_design_csv` gives them) as
         the whole trial design: every row they do not name is blank again,
         so no fly id from before can collide with one of theirs."""
-        self._entries, self._added = {}, set()
+        self._entries, self._added, self._region_levels = {}, set(), {}
         for (trial, tube), given in trials.items():
             entry = self._blank()
             entry["fly"] = str(given.get("fly") or "").strip()
@@ -2226,16 +2221,12 @@ class TrialsTab(QWidget):
         self._render()
 
     def design_rows(self) -> dict:
-        """Every row as ``(trial, tube)`` → ``{"fly", "levels"}``, the levels
-        as analysed (the trial's own, else the tube's), for an export."""
-        treatments = self._tube_treatments()
+        """Every row as ``(trial, region)`` → ``{"fly", "levels"}``, for an
+        export."""
         out = {}
         for trial, tube in self._rows():
             entry = self._entry(trial, tube)
-            treatment = self._treatment(entry, treatments.get(tube, ""))
-            if treatment is None:
-                treatment = treatments.get(tube, "")
-            levels, _extras = _split_levels(treatment, self._factors)
+            levels, _extras = _split_levels(self._treatment(entry) or "", self._factors)
             out[(trial, tube)] = {"fly": entry["fly"], "levels": levels}
         return out
 
@@ -2251,7 +2242,7 @@ class TrialsTab(QWidget):
         self.refresh()
 
     def refresh(self) -> None:
-        """Re-read the recording's trials and the tubes, keeping every row."""
+        """Re-read the recording's trials and regions, keeping every row."""
         self._data_trials = []
         if self.trials_source is None:
             note = ""
@@ -2267,6 +2258,10 @@ class TrialsTab(QWidget):
                 note = (f"The data folder has {len(self._data_trials)} trial "
                         f"files: trials {ddrop._spans(self._data_trials)}. "
                         + " ".join(found.notes))
+        if self._region_levels:
+            note += (" The treatments this config gave tracking regions are now "
+                     "each trial's own, as a DDrop design keeps them: Save to "
+                     "write them that way.")
         self.data_note.setText(note.strip())
         self._render()
 
@@ -2274,12 +2269,23 @@ class TrialsTab(QWidget):
     # Load / dump
     # ------------------------------------------------------------------
 
-    def load(self, config: dict) -> None:
+    def load(self, config: dict, *, ddrop_design: bool = False) -> None:
+        """Show *config*'s ``trials:``. With *ddrop_design* (a DDrop
+        tracker's config), a treatment it gives a tracking region in
+        ``tracking_regions``, as configs did before ADR-0025, becomes that
+        region's in every trial."""
         from .. import ddrop
 
         self._factors = self._global_tab.get_factors()
         self._apply_columns()
         self._entries, self._trial_keys, self._added = {}, {}, set()
+        self._from_region = set()
+        regions = config.get("tracking_regions") if isinstance(config, dict) else None
+        self._region_levels = {
+            str(name): str(body.get("experimental_factors")).strip()
+            for name, body in (regions.items() if isinstance(regions, dict) else ())
+            if isinstance(body, dict) and str(body.get("experimental_factors") or "").strip()
+        } if ddrop_design else {}
         section = config.get(ddrop.TRIALS_KEY) if isinstance(config, dict) else None
         for key, tubes in (section or {}).items() if isinstance(section, dict) else ():
             trial = ddrop._trial_number(key)
@@ -2305,7 +2311,6 @@ class TrialsTab(QWidget):
     def dump(self) -> dict:
         """``{"trials": {...}}`` with every row that says something; ``{}``
         under ``trials`` when none does."""
-        treatments = self._tube_treatments()
         out: dict = {}
         for (trial, tube), entry in sorted(self._entries.items(),
                                            key=lambda kv: kv[0][0]):
@@ -2314,7 +2319,7 @@ class TrialsTab(QWidget):
                 read = entry["other"].get("fly")
                 values["fly"] = (read if read is not None and str(read).strip() == entry["fly"]
                                  else _fly_value(entry["fly"]))
-            treatment = self._treatment(entry, treatments.get(tube, ""))
+            treatment = self._treatment(entry)
             if treatment is not None:
                 values["experimental_factors"] = treatment
             ## Keys this tab does not show stay, in the order they were read.

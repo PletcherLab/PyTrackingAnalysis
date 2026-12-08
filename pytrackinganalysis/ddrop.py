@@ -49,6 +49,12 @@ SHORT_RECORDING_TOLERANCE_S = 0.5
 #: One trial file: ``<name>_Data_<N>.csv``.
 TRIAL_FILE_RE = re.compile(r"^(?P<prefix>.+)_Data_(?P<trial>\d+)\.csv$", re.IGNORECASE)
 
+#: The location multipliers of every DDrop tube (ADR-0025). The tubes stand
+#: upright: DTrack's Y grows down the image and a climb goes up it, so Y is
+#: flipped and X is not. Fixed by the type, never set in a config.
+X_LOCATION_MULTIPLIER = 1
+Y_LOCATION_MULTIPLIER = -1
+
 
 #: The tested metrics (Metric Tier, ADR-0016). AvgSpeed separated the
 #: treatments most clearly in the lab's example analysis (with TotalDistance,
@@ -63,7 +69,33 @@ METRIC_LABELS = {
     "SecFirstSeen": "seconds until first seen",
     "PercResting": "share of time resting",
     "MaxY_mm": "highest climb (mm)",
+    "TotalUpDist_mm": "total distance climbed (mm)",
 }
+
+#: The measures both DDrop reports plot fly by fly, by treatment (Scott,
+#: 2026-12-08), in this order, followed by the climb at the last checkpoint
+#: (``Sec15_mm`` at the default 15 s): see :func:`report_metrics`.
+REPORT_METRICS = ["SecFirstSeen", "AvgSpeed", "TotalUpDist_mm", "SecTo90"]
+
+_CHECKPOINT_RE = re.compile(r"^Sec(\d+(?:\.\d+)?)_mm$")
+
+
+def report_metrics(columns) -> list:
+    """:data:`REPORT_METRICS` and the last checkpoint's climb, of those in
+    *columns* (a summary's): the climb by the end of the observation."""
+    names = [str(c) for c in columns]
+    marks = [(float(m.group(1)), name) for name in names
+             if (m := _CHECKPOINT_RE.match(name))]
+    return ([name for name in REPORT_METRICS if name in names]
+            + ([max(marks)[1]] if marks else []))
+
+
+def metric_label(name) -> str:
+    """The reader-facing name of the DDrop measure *name*."""
+    mark = _CHECKPOINT_RE.match(str(name))
+    if mark:
+        return f"climb by {mark.group(1)} s (mm)"
+    return METRIC_LABELS.get(str(name), str(name))
 
 
 class NothingObserved(ValueError):
@@ -206,25 +238,60 @@ def read_trials(config) -> dict:
     return out
 
 
-def region_treatments(config) -> dict:
-    """``{region: treatment}`` from ``tracking_regions`` (blank = unassigned)."""
+def assignment(trials: dict, trial, region) -> tuple:
+    """``(treatment, fly)`` of the tube *region* in *trial*, from its
+    ``trials:`` entry: blank and a fly of its own where the entry names
+    neither (ADR-0025)."""
+    entry = trials.get((int(trial), str(region))) or {}
+    return str(entry.get("treatment") or "").strip(), str(entry.get("fly")
+                                                         or default_fly(trial, region))
+
+
+def flies_by_treatment(assigned) -> dict:
+    """``{treatment: number of flies}`` from *assigned*, ``(fly, treatment)``
+    pairs (one per tube-trial), a blank treatment as ``(unassigned)``; in
+    the order the treatments first come."""
+    flies: dict = {}
+    for fly, treatment in assigned:
+        flies.setdefault(str(treatment).strip() or "(unassigned)", set()).add(str(fly))
+    return {treatment: len(names) for treatment, names in flies.items()}
+
+
+def config_flies_by_treatment(config) -> dict:
+    """:func:`flies_by_treatment` of the tube-trials *config*'s ``trials:``
+    names."""
+    trials = read_trials(config)
+    return flies_by_treatment(
+        assignment(trials, trial, region)[::-1] for trial, region in sorted(trials))
+
+
+def region_problems(config) -> list:
+    """What a DDrop config says in ``tracking_regions`` that a DDrop
+    analysis does not read, in words (ADR-0025): its tubes come from the
+    trial files and each one's fly and treatment from ``trials:``."""
     regions = config.get("tracking_regions") if isinstance(config, dict) else None
     if not isinstance(regions, dict):
-        return {}
-    return {str(name): str((body or {}).get("experimental_factors", "") or "")
-            if isinstance(body, dict) else "" for name, body in regions.items()}
-
-
-def assignment(trials: dict, regions: dict, trial, region) -> tuple:
-    """``(treatment, fly)`` of the tube *region* in *trial*: the trial's own
-    entry where it names them, else the region's treatment and a fly of its
-    own."""
-    entry = trials.get((int(trial), str(region))) or {}
-    treatment = entry.get("treatment")
-    if treatment is None:
-        treatment = regions.get(str(region), "")
-    fly = entry.get("fly") or default_fly(trial, region)
-    return str(treatment).strip(), str(fly)
+        return []
+    problems = []
+    treated = [str(name) for name, body in regions.items()
+               if isinstance(body, dict) and str(body.get("experimental_factors") or "").strip()]
+    if treated:
+        problems.append(
+            "tracking_regions gives " + ", ".join(treated[:6])
+            + (" ..." if len(treated) > 6 else "") + " a treatment, but a DDrop "
+            "experiment's tubes hold different flies in each trial: give each "
+            "tube its treatment trial by trial in trials: (the Config Editor's "
+            "Trials tab) and leave tracking_regions empty.")
+    fixed = {"x_location_multiplier": X_LOCATION_MULTIPLIER,
+             "y_location_multiplier": Y_LOCATION_MULTIPLIER}
+    flipped = [str(name) for name, body in regions.items() if isinstance(body, dict)
+               and any(axis in body and body[axis] != value for axis, value in fixed.items())]
+    if flipped:
+        problems.append(
+            "tracking_regions sets location multipliers for " + ", ".join(flipped[:6])
+            + (" ..." if len(flipped) > 6 else "") + ", but a DDrop tube's are fixed "
+            f"(x {X_LOCATION_MULTIPLIER}, y {Y_LOCATION_MULTIPLIER}): remove them.")
+    return problems
 
 
 def trial_problems(config) -> list:
@@ -234,7 +301,6 @@ def trial_problems(config) -> list:
         return []
     if not isinstance(section, dict):
         return ["'trials:' must map each trial number to its tubes."]
-    regions = region_treatments(config)
     problems = []
     for key, tubes in section.items():
         trial = _trial_number(key)
@@ -247,8 +313,6 @@ def trial_problems(config) -> list:
             continue
         for region, entry in tubes.items():
             where = f"trials.{key}.{region}"
-            if regions and str(region) not in regions:
-                problems.append(f"{where}: {region} is not one of the tracking_regions.")
             if not isinstance(entry, dict):
                 problems.append(f"{where} must be a mapping with experimental_factors "
                                 "and/or fly.")
@@ -271,7 +335,7 @@ def trial_problems(config) -> list:
         entry = trials[(trial, region)]
         if not entry.get("fly"):
             continue
-        treatment, fly = assignment(trials, regions, trial, region)
+        treatment, fly = assignment(trials, trial, region)
         for other_trial, other_region, other_treatment in seen.get(fly, []):
             if other_trial == trial:
                 problems.append(

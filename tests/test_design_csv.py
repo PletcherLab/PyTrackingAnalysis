@@ -32,10 +32,10 @@ def test_the_r_ddrop_layout():
     assert design.factors == {"Treatment": ["A", "B", "C"]}
     assert design.added == {"Treatment": ["A", "B", "C"]}
     assert design.ignored == ["ObjectID"]
-    ## A tube's treatment is the one it has in most trials.
-    assert design.regions == {"T1": {"Treatment": "A"}, "T2": {"Treatment": "B"},
-                              "T3": {"Treatment": "C"}}
-    assert design.trials[(1, "T1")] == {"fly": "1", "levels": None}
+    ## Every tube of every trial has its own levels (ADR-0025).
+    assert design.regions == {}
+    assert design.tubes() == ["T1", "T2", "T3"]
+    assert design.trials[(1, "T1")] == {"fly": "1", "levels": {"Treatment": "A"}}
     assert design.trials[(3, "T1")] == {"fly": "4", "levels": {"Treatment": "B"}}
 
 
@@ -105,13 +105,13 @@ def test_export_reads_back_the_same_design():
               (2, "T_1"): {"fly": "", "levels": {"Diet": "Fed", "Sex": "Male"}}}
     text = design_csv.design_csv_text(factors, {}, trials)
     back = parse_design_csv(text, factors)
-    assert back.regions == {"T_0": regions["T_0"], "T_1": {"Diet": "Fed", "Sex": "Male"}}
-    assert back.trials[(2, "T_1")] == {"fly": None, "levels": None}
+    assert back.trials == {key: {"fly": entry["fly"] or None, "levels": entry["levels"]}
+                           for key, entry in trials.items()}
 
 
 @pytest.mark.skipif(not R_DDROP.is_file(), reason="the R code's example is not here")
 def test_the_r_codes_own_example():
     design = design_csv.read_design_csv(R_DDROP, {})
-    assert design.rows == 42 and len(design.regions) == 14
+    assert design.rows == 42 and len(design.tubes()) == 14
     assert {t for t, _ in design.trials} == {1, 2, 3}
-    assert sum(e["levels"] is not None for e in design.trials.values()) == 14
+    assert all(e["levels"] for e in design.trials.values())

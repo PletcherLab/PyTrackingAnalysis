@@ -406,7 +406,7 @@ global:
 |-------|---------------|
 | `Valence` | Two-choice light-preference assay. Tracking type `TWOCHOICETRACKER`; **Light/NoLight** counting regions (in that order, so positive PI = light-preference); phases **Acclimation (0–10) / Experiment (10–70) / Cooldown (70+)**; rig must be `arena_max` (36 regions, `T_0`–`T_35`), `colosseum` (24 regions, `T_0`–`T_23`), or `small_arena` (6 regions, `T_0`–`T_5`, one 6-well unit per recording); calibration from the rig preset only. |
 | `PairedOpenField` | Two flies of the same treatment per region of an open arena: social behaviour (proximity, Encounters) plus general health and behaviour (movement, walking, centrophobism, exploration). Tracking type `PAIRWISEINTERACTIONTRACKER`; the **Pair** is the unit of every result; phases **Acclimation / Experiment / Cooldown** (10, 70 by default); rig `small_arena`, `arena_max`, `colosseum` (preset calibration only) or `movie` (`fps` and `mm_per_pixel` required); regions are whatever the data holds; interaction distances default to `[4, 8, 10]` mm. See §4.1.1 and `docs/adr/0013`–`0016`. |
-| `DDrop` | Negative geotaxis: a chamber of tubes, one fly per tube, knocked down and filmed while the flies climb. Tracking type `DDROPTRACKER`; each drop is a **trial** with its own `<name>_Data_<N>.csv`; the **fly** is the unit of every result, its trials averaged; no phases (`facet_cutoffs` is refused); rig `ddrop` (0.079 mm/pixel, overridable). See §4.1.2 and `docs/adr/0022`. |
+| `DDrop` | Negative geotaxis: a chamber of tubes, one fly per tube, knocked down and filmed while the flies climb. Tracking type `DDROPTRACKER`; each drop is a **trial** with its own `<name>_Data_<N>.csv`; the **fly** is the unit of every result, its trials averaged; no phases (`facet_cutoffs` is refused); no counting regions, and no `min_transitions` or `min_movement` (unused, so a config that sets them is told they are ignored); rig `ddrop` (0.079 mm/pixel, overridable). See §4.1.2 and `docs/adr/0022`, `0025`. |
 
 For a type whose plate is fixed by the rig (like Valence), the Config Editor
 lays out the exact tracking regions when you choose the rig — 36 rows for Arena
@@ -531,11 +531,11 @@ Trials are expected to run 1, 2, 3, ...: a gap (say trial 1 missing) is
 reported in the experiment summary and the log, never refused, because the
 design maps trials by these numbers. Two files with one number are refused.
 
-Each tube is a tracking region, with its treatment in `tracking_regions` as
-usual. When the same chamber is dropped two or three times in a row, say so in
-a `trials:` section, naming the **fly** in each tube of each trial; the same
-fly id in several trials is the same fly dropped again, and its trials are
-averaged:
+Each tube is a tracking region, but a tube holds different flies in
+different trials, so a DDrop design is set **trial by trial** in a `trials:`
+section, not in `tracking_regions` (which stays empty; ADR-0025). Each trial
+names the **fly** in each tube and its treatment; the same fly id in several
+trials is the same fly dropped again, and its trials are averaged:
 
 ```yaml
 global:
@@ -543,36 +543,39 @@ global:
   tracking_rig: ddrop
   observation_seconds: 15     # the seconds of each trial measured (default 15)
   checkpoint_seconds: 3       # Sec3_mm, Sec6_mm, ... (default 3)
-tracking_regions:
-  T0: {experimental_factors: Control}
-  T1: {experimental_factors: Treated}
+tracking_regions: {}
 trials:
   1:
-    T0: {fly: 1}
-    T1: {fly: 2}
+    T0: {fly: 1, experimental_factors: Control}
+    T1: {fly: 2, experimental_factors: Treated}
   2:
-    T0: {fly: 1}
-    T1: {fly: 2}
+    T0: {fly: 1, experimental_factors: Control}
+    T1: {fly: 2, experimental_factors: Treated}
 ```
 
-A tube a trial does not name keeps its region's treatment and is a fly of its
-own (`trial<N>-<region>`). A trial's entry may also set the tube's
-`experimental_factors` for that trial alone. A fly must keep one treatment, and
-sit in one tube per trial; anything else is a validation error.
+A tube a trial does not name is unassigned (left out of the statistics) and a
+fly of its own (`trial<N>-<region>`); so is a tube whose entry gives no fly. A
+fly must keep one treatment, and sit in one tube per trial; anything else is a
+validation error, as is a treatment or a location multiplier written under
+`tracking_regions`. Every DDrop tube's multipliers are fixed, X 1 and Y −1:
+DTrack's Y grows down the image and a climb goes up it.
 
 You need not write `trials:` by hand. For a DDrop tracker the Config Editor
-has a **Trials** tab after **Tracking regions**: one row per tube per trial
-file in the data folder, with the tube's **Fly** and, where a trial differs, its
-own treatment. **Same flies as the trial before** gives the selected trials'
-tubes the flies of the trial before them (numbering 1, 2, 3, ... where none
-were named), and problems (a fly with two treatments) are listed under the
-table as you go. To skip the clicking altogether, **Import design CSV…** (on
-either tab) reads the design from a spreadsheet: the R code's `ExpDesign.csv`
-(`Run, TrackingRegion, ObjectID, Treatment, Fly`) or one column per design
-factor (`Trial, TrackingRegion, Fly, Genotype`). Each tube takes the
-treatment it has in most trials; trials that differ keep their own. You
-confirm what it will do first, and nothing is saved until **Save**.
-**Export design CSV…** writes the current design in that form as a template.
+shows a **Trials** tab in place of **Tracking regions**: one row per tracking
+region per trial file in the data folder, with its **Fly** and its treatment.
+**Same flies as the trial before** gives the selected trials' tracking regions
+the flies (and treatments) of the trial before them, numbering 1, 2, 3, ...
+where none were named; **Same treatments as the trial before** copies the
+treatments with new flies, so setting the first trial and pressing it with
+every row selected gives every trial the same layout. Problems (a fly with two
+treatments) are listed under the table as you go. An older config's
+`tracking_regions` treatments become each trial's own when it is opened. To
+skip the clicking altogether, **Import design CSV…** reads the design from a
+spreadsheet: the R code's `ExpDesign.csv` (`Run, TrackingRegion, ObjectID,
+Treatment, Fly`) or one column per design factor (`Trial, TrackingRegion,
+Fly, Genotype`); for DDrop the trial column is required. You confirm what it
+will do first, and nothing is saved until **Save**. **Export design CSV…**
+writes the current design in that form as a template.
 The same import fills **Tracking regions** for any experiment type from a file
 without the trial column. The analysis itself never reads the CSV
 (`docs/adr/0024`).

@@ -94,13 +94,9 @@ class ExperimentalDesign:
 
     def trial_assignment(self, trial, region_name):
         """``(treatment, fly)`` of the tube *region_name* in DDrop trial
-        *trial*: the ``trials:`` entry where it names them, else the region's
-        treatment and a fly of its own (ADR-0022)."""
-        regions = {}
-        if self.tracking_regions is not None:
-            regions = dict(zip(self.tracking_regions['RegionName'].astype(str),
-                               self.tracking_regions['Treatment'].fillna('').astype(str)))
-        return ddrop.assignment(self.trials, regions, trial, region_name)
+        *trial*, from its ``trials:`` entry: blank and a fly of its own where
+        the entry names neither (ADR-0022, ADR-0025)."""
+        return ddrop.assignment(self.trials, trial, region_name)
 
     def get_tracking_region(self, region_name):
         if self.tracking_regions is None:

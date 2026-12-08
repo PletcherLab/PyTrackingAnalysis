@@ -12,7 +12,9 @@ experiment, per tube and trial):
   each cell a level. This is what :func:`design_csv_text` writes.
 
 Headers are matched ignoring case, spaces and underscores. A level the design
-does not declare yet is added to it, and the import says so.
+does not declare yet is added to it, and the import says so. A DDrop design
+gives every tube its levels trial by trial: a tube holds different flies in
+different trials (ADR-0025).
 """
 
 from __future__ import annotations
@@ -20,7 +22,6 @@ from __future__ import annotations
 import csv
 import io
 import re
-from collections import Counter
 from dataclasses import dataclass, field
 
 REGION_HEADERS = ("trackingregion", "region", "tube", "roi")
@@ -42,12 +43,11 @@ def _key(header: str) -> str:
 class Design:
     """A design read from a CSV.
 
-    ``regions`` maps each tube to its levels (factor → level; empty =
-    unassigned), in the CSV's order. ``trials`` maps ``(trial, tube)`` to
-    ``{"fly": id or None, "levels": the trial's own levels, or None where
-    they are the tube's}`` for every row of a CSV with a trial column; a
-    tube's levels are the ones it has in most of its trials. ``factors`` is
-    the design with what the CSV added; ``added`` lists those levels.
+    Without a trial column, ``regions`` maps each tube to its levels (factor
+    → level; empty = unassigned), in the CSV's order. With one, ``trials``
+    maps ``(trial, tube)`` to ``{"fly": id or None, "levels": its levels}``
+    for every row instead, and ``regions`` is empty. ``factors`` is the
+    design with what the CSV added; ``added`` lists those levels.
     """
     regions: dict = field(default_factory=dict)
     trials: dict = field(default_factory=dict)
@@ -59,6 +59,10 @@ class Design:
     def treatment(self, levels) -> str:
         """*levels* as the config writes a treatment."""
         return ", ".join(levels[f] for f in self.factors if levels.get(f))
+
+    def tubes(self) -> list:
+        """Every tube the CSV names, in its order."""
+        return list(dict.fromkeys([*self.regions, *(tube for _t, tube in self.trials)]))
 
 
 def _trial(text: str, line: int) -> int:
@@ -202,30 +206,17 @@ def parse_design_csv(text: str, factors: dict) -> Design:
         return design
 
     seen = {}
-    by_tube: dict[str, list] = {}
     for line, trial, tube, fly, levels in rows:
         _same(seen, (trial, tube), (fly, levels), line, f"{tube} in trial {trial}")
-        if (trial, tube) not in design.trials:
-            by_tube.setdefault(tube, []).append((trial, levels))
-            design.trials[(trial, tube)] = {"fly": fly, "levels": levels}
-    for tube, assigned in by_tube.items():
-        ## The tube's own treatment is the one it has in most of its trials
-        ## (the earliest on a tie); a trial that differs keeps its own.
-        counts = Counter(tuple(sorted(levels.items())) for _, levels in assigned)
-        top = max(counts.values())
-        tube_levels = next(levels for _, levels in sorted(assigned, key=lambda a: a[0])
-                           if counts[tuple(sorted(levels.items()))] == top)
-        design.regions[tube] = tube_levels
-    for (trial, tube), entry in design.trials.items():
-        if entry["levels"] == design.regions[tube]:
-            entry["levels"] = None
+        design.trials.setdefault((trial, tube), {"fly": fly, "levels": levels})
     return design
 
 
 def design_csv_text(factors: dict, regions: dict, trials: dict | None = None) -> str:
     """A design as CSV, one column per factor: *regions* maps each tube to
     its levels; *trials*, for a DDrop experiment, maps ``(trial, tube)`` to
-    ``{"fly": id or "", "levels": its levels}`` and gives one row each."""
+    ``{"fly": id or "", "levels": its levels}`` and gives one row each (and
+    *regions* is not written)."""
     out = io.StringIO()
     writer = csv.writer(out, lineterminator="\n")
     names = list(factors)

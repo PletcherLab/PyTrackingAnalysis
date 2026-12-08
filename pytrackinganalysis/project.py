@@ -597,6 +597,17 @@ class Project:
                                      f"({detail})")
 
         t = self.experiment_type
+        unused = [key for key, default in (
+            ("min_transitions", t.default_min_transitions),
+            ("min_movement", t.default_min_movement))
+            if key in design_global and default is None and not t.is_custom]
+        if unused:
+            self.warnings.append(
+                f"{' and '.join(unused)} in project.yaml's design "
+                f"{'is' if len(unused) == 1 else 'are'} not used by a "
+                f"{t.display_name} and {'is' if len(unused) == 1 else 'are'} "
+                "ignored. Edit the Project and save to drop "
+                f"{'it' if len(unused) == 1 else 'them'}.")
         if self.experiment_names:
             for key, getter in (
                 ("facet_cutoffs",
@@ -615,6 +626,9 @@ class Project:
     #: comparison — type-aware, so a config that *omits* a key the type
     #: defaults (e.g. min_transitions) still matches a design stating the
     #: default.
+    #: The thresholds only some types have a criterion for (Valence).
+    _THRESHOLDS = ("min_transitions", "min_movement")
+
     _RESOLVERS = {
         "experiment_type": lambda t, g: t.name,
         "tracking_type": lambda t, g: t.resolve_tracking_type(g).name,
@@ -671,6 +685,16 @@ class Project:
                 ## which way round the inequality is written do not matter.
                 actual = canonical_hypotheses(g.get(key))
                 expected_cmp = canonical_hypotheses(expected)
+            elif key in self._THRESHOLDS:
+                ## Resolved on both sides: for a type without the criterion
+                ## (DDrop, Custom) both are None, whatever the design or the
+                ## replicate states, so a value nothing reads cannot make
+                ## them differ (ADR-0025).
+                actual = resolver(t, g)
+                try:
+                    expected_cmp = resolver(expected_type, {key: expected})
+                except (TypeError, ValueError):
+                    expected_cmp = expected
             elif resolver is not None:
                 actual = resolver(t, g)
                 expected_cmp = expected

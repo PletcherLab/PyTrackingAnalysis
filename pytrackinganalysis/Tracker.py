@@ -17,6 +17,10 @@ class Tracker:
     #: length) leaves the first window's frames without a speed; a DDrop
     #: trial lasts seconds, so its tracker measures them over what exists.
     speed_min_periods = None
+    #: Whether the config lists this tracker's region with its treatment, so
+    #: a region in the data and not the config is worth a warning. A DDrop
+    #: tube's design is its trial's instead (ADR-0025).
+    region_in_config = True
 
     def __init__(self, tracking_region_id, object_id, tracking_regions, counting_regions, parameters, exp_design,rawdata):
         """
@@ -62,10 +66,11 @@ class Tracker:
         ## every summary, and the statistics layer excludes blank treatments
         ## with a warning rather than treating them as an arm.
         if self.tracking_region_design is not None and len(self.tracking_region_design) == 0:
-            logger.warning(
-                "Tracking region '%s' is present in the data but missing from the "
-                "experimental design; treating it as unassigned.", self.tracking_region_id
-            )
+            if self.region_in_config:
+                logger.warning(
+                    "Tracking region '%s' is present in the data but missing from the "
+                    "experimental design; treating it as unassigned.", self.tracking_region_id
+                )
             self.tracking_region_design = pd.DataFrame(
                 [[self.tracking_region_id, '', 1, 1]],
                 columns=['RegionName', 'Treatment', 'XLocationMultiplier', 'YLocationMultiplier'],

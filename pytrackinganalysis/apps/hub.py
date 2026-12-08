@@ -4298,26 +4298,41 @@ class ProjectInfoDialog(QDialog):
         for r in sorted(rows, reverse=True):
             self.factors_table.removeRow(r)
 
+    def _enable_thresholds(self, t) -> None:
+        for edit, default in ((self.min_transitions_edit, t.default_min_transitions),
+                              (self.min_movement_edit, t.default_min_movement)):
+            edit.setEnabled(default is not None)
+            if default is None:
+                edit.clear()
+
     def _on_type_changed(self) -> None:
-        """Prefill type-derived defaults into empty design fields."""
+        """Prefill the type's defaults into the design fields that are empty
+        or still hold the previous type's, so a type chosen after another
+        does not keep the first one's (the dialog opens on Valence, whose
+        Light and NoLight a DDrop Project has no use for). A value typed in
+        is kept."""
         from .. import experiment_types as _et
 
         t = _et.get_experiment_type(self.type_combo.currentData())
-        if not self.cutoffs_edit.text().strip() and t.facet_cutoffs:
-            self.cutoffs_edit.setText(
-                ", ".join(str(c) for c in t.facet_cutoffs))
-        if not self.labels_edit.text().strip() and t.phase_labels:
-            self.labels_edit.setText(", ".join(t.phase_labels))
-        if not self.min_transitions_edit.text().strip() \
-                and t.default_min_transitions is not None:
-            self.min_transitions_edit.setText(str(t.default_min_transitions))
-        if not self.min_movement_edit.text().strip() \
-                and t.default_min_movement is not None:
-            self.min_movement_edit.setText(f"{t.default_min_movement:g}")
-        if not self.counting_edit.text().strip() \
-                and t.required_counting_regions:
-            self.counting_edit.setText(
-                ", ".join(t.required_counting_regions))
+        defaults = {
+            "cutoffs_edit": ", ".join(str(c) for c in t.facet_cutoffs or ()),
+            "labels_edit": ", ".join(t.phase_labels or ()),
+            "min_transitions_edit": ("" if t.default_min_transitions is None
+                                     else str(t.default_min_transitions)),
+            "min_movement_edit": ("" if t.default_min_movement is None
+                                  else f"{t.default_min_movement:g}"),
+            "counting_edit": ", ".join(t.required_counting_regions or ()),
+        }
+        before = getattr(self, "_type_defaults", {})
+        for name, value in defaults.items():
+            edit = getattr(self, name)
+            text = edit.text().strip()
+            if not text or text == before.get(name):
+                edit.setText(value)
+        self._type_defaults = defaults
+        ## A threshold the type has no criterion for is never read (only
+        ## Valence counts transitions and flags slow flies): off, and empty.
+        self._enable_thresholds(t)
         has_hypotheses = bool(t.permutation_stats)
         self._hypotheses_label.setVisible(has_hypotheses)
         self.hypotheses_edit.setVisible(has_hypotheses)
@@ -4416,6 +4431,10 @@ class ProjectInfoDialog(QDialog):
             str(g["min_transitions"]) if "min_transitions" in g else "")
         self.min_movement_edit.setText(
             str(g["min_movement"]) if "min_movement" in g else "")
+        self._enable_thresholds(
+            __import__("pytrackinganalysis.experiment_types",
+                       fromlist=["get_experiment_type"]).get_experiment_type(
+                self.type_combo.currentData()))
         self.counting_edit.setText(
             ", ".join(str(n) for n in (design.get("counting_regions") or [])))
         self.hypotheses_edit.set_hypotheses(g.get("hypotheses"))
@@ -4473,7 +4492,7 @@ class ProjectInfoDialog(QDialog):
                 g["facet_labels"] = labels
         for key, edit in (("min_transitions", self.min_transitions_edit),
                           ("min_movement", self.min_movement_edit)):
-            text = edit.text().strip()
+            text = edit.text().strip() if edit.isEnabled() else ""
             if text:
                 try:
                     value = float(text)

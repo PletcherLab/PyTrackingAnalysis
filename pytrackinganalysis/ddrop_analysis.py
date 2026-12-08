@@ -382,8 +382,9 @@ def palette(levels) -> dict:
     return {t: colours[i % len(colours)] for i, t in enumerate(ordered)}
 
 
-def metrics_figure(flies, metrics, title):
-    """One dot per fly for each of *metrics*, by treatment, with the mean."""
+def metrics_figure(flies, metrics, title, ncols: int = 3):
+    """One dot per fly for each of *metrics*, by treatment, with the mean;
+    *ncols* panels to a row."""
     import matplotlib.pyplot as plt
     import seaborn as sns
 
@@ -391,11 +392,17 @@ def metrics_figure(flies, metrics, title):
     if len(data) == 0:
         raise ValueError("Nothing to plot: no fly has a treatment.")
     metrics = [m for m in metrics if m in data.columns]
+    if not metrics:
+        raise ValueError("Nothing to plot: none of the measures is in the summary.")
     colours = palette(data["Treatment"])
     order = list(colours)
-    fig, axes = plt.subplots(1, len(metrics), figsize=(3.2 * len(metrics), 4),
+    ncols = max(1, min(ncols, len(metrics)))
+    nrows = -(-len(metrics) // ncols)
+    fig, axes = plt.subplots(nrows, ncols, figsize=(3.4 * ncols, 3.6 * nrows),
                              squeeze=False)
-    for ax, metric in zip(axes[0], metrics):
+    for ax in axes.flat[len(metrics):]:
+        ax.set_visible(False)
+    for ax, metric in zip(axes.flat, metrics):
         values = data[["Treatment", metric]].copy()
         values[metric] = pd.to_numeric(values[metric], errors="coerce")
         values = values.dropna()
@@ -406,11 +413,14 @@ def metrics_figure(flies, metrics, title):
         for i, label in enumerate(order):
             if label in means:
                 ax.hlines(means[label], i - 0.25, i + 0.25, color="black", lw=1.5)
-        ax.set_title(ddrop.METRIC_LABELS.get(metric, metric), fontsize=9)
+        ax.set_title(ddrop.metric_label(metric), fontsize=9)
         ax.set_xlabel("")
         ax.set_ylabel(metric)
         ax.tick_params(axis="x", labelrotation=30, labelsize=7)
-    fig.suptitle(f"{title} — per fly (n = {len(data)})", fontsize=10)
+    pooled = ""
+    if "Experiment" in data.columns and data["Experiment"].nunique() > 1:
+        pooled = f", pooled from {data['Experiment'].nunique()} replicates"
+    fig.suptitle(f"{title} — per fly (n = {len(data)}{pooled})", fontsize=10)
     fig.tight_layout()
     return fig
 

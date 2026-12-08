@@ -121,10 +121,8 @@ class DDropExperimentType(ExperimentType):
                 f"{self.display_name}: checkpoint_seconds ({checkpoint:g}) is "
                 f"longer than observation_seconds ({observation:g}), so no "
                 "height checkpoint would fall inside a trial.")
-        if not config.get("tracking_regions"):
-            problems.append(
-                f"{self.display_name}: no tracking_regions defined — list the "
-                "tubes (and each tube's treatment, unless trials: assigns them).")
+        ## No tracking_regions to require: the tubes are the trial files'
+        ## and their design is trials: (ADR-0025, checked with the trials).
         return problems
 
     # ---- new-project scaffold -----------------------------------------
@@ -144,7 +142,8 @@ class DDropExperimentType(ExperimentType):
 
     def build_config(self, *, rig=None, factors=None, **_) -> dict:
         """Full DDrop config for the create wizard. Tubes come from the
-        recording, so tracking regions start empty; facets are never written."""
+        recording and their design from trials:, so tracking regions stay
+        empty (ADR-0025); facets are never written."""
         g: dict = {"experiment_type": self.name,
                    "tracking_rig": config_validation.normalize_rig(rig) or "ddrop"}
         if factors:

@@ -886,7 +886,9 @@ class Experiment:
 
         ed = self.experimental_design
         tr = ed.tracking_regions if ed is not None else None
-        if tr is not None and not tr.empty:
+        if Arena.summarizes_flies(self.parameters):
+            pass  # a DDrop design is by trial: its lines follow (ADR-0025)
+        elif tr is not None and not tr.empty:
             lines.append("  Factor assignments (tracking regions):")
             for treatment, grp in tr.groupby('Treatment', sort=False):
                 label = str(treatment).strip() or '(unassigned)'
@@ -925,6 +927,11 @@ class Experiment:
         lines.append("")
         return lines
 
+    def _ddrop_flies_by_treatment(self) -> dict:
+        """``{treatment: flies}`` of a DDrop recording, as loaded."""
+        return ddrop.flies_by_treatment(
+            (t.fly, t.get_treatment()) for t in self.arena.trackers.values())
+
     def _ddrop_summary_lines(self) -> list:
         """A DDrop recording's trials and flies, and what is odd about them
         (ADR-0022); nothing for any other experiment."""
@@ -941,6 +948,15 @@ class Experiment:
         repeated = sum(1 for t in flies.values() if len(t) > 1)
         lines.append(f"  Flies : {len(flies)} in {len(trackers)} tube-trials"
                      + (f"; {repeated} dropped in more than one trial" if repeated else ""))
+        by_treatment = self._ddrop_flies_by_treatment()
+        if by_treatment:
+            import textwrap
+            prefix = "  Flies by treatment : "
+            lines.extend(textwrap.wrap(
+                prefix + ", ".join(f"{name} ×{n}" for name, n in by_treatment.items()),
+                width=78, subsequent_indent=" " * len(prefix)))
+        lines.append(f"  Location multipliers : fixed for DDrop, "
+                     f"x={ddrop.X_LOCATION_MULTIPLIER:+d}, y={ddrop.Y_LOCATION_MULTIPLIER:+d}")
         for note in getattr(self.arena, 'ddrop_notes', []):
             lines.append(f"  Note : {note}")
         return lines
@@ -2199,6 +2215,13 @@ class Experiment:
                 parts.append(rng if label == rng else f"{label} {rng}")
             rows.append(("Phases (min)", " · ".join(parts)))
 
+        if Arena.summarizes_flies(self.parameters):
+            ## A DDrop design is by trial (ADR-0025): count the flies.
+            by_treatment = self._ddrop_flies_by_treatment()
+            if by_treatment:
+                rows.append(("Flies", f"{sum(by_treatment.values())}  (" + ", ".join(
+                    f"{name} ×{n}" for name, n in by_treatment.items()) + ")"))
+            return rows
         regions = (self.config.get("tracking_regions") or {}) \
             if isinstance(self.config, dict) else {}
         if regions:
@@ -2377,6 +2400,12 @@ class Experiment:
             design_pairs.append(
                 ("Treatment assignment",
                  ",  ".join(f"{k} ×{n}" for k, n in sorted(counts.items()))))
+        if Arena.summarizes_flies(self.parameters):
+            by_treatment = self._ddrop_flies_by_treatment()
+            if by_treatment:
+                design_pairs.append(
+                    ("Flies by treatment",
+                     ",  ".join(f"{k} ×{n}" for k, n in by_treatment.items())))
         _kv("Experimental design", design_pairs)
 
         # ---- Data overview --------------------------------------------------

@@ -273,6 +273,8 @@ class ConfigEditorWindow(QMainWindow):
         ## A DDrop experiment's trials and flies (ADR-0022): in the tab bar
         ## only for the DDrop tracker, or while the config has a trials:
         ## section, so every other experiment keeps the tabs it always had.
+        ## A DDrop design is by trial, so it takes the place of Tracking
+        ## regions there (ADR-0025).
         self._trials_tab = TrialsTab(self._global_tab, self._tracking_tab)
         self._tabs.addTab(self._about_tab, "About")
         self._tabs.addTab(self._design_tab, "Design")
@@ -280,9 +282,9 @@ class ConfigEditorWindow(QMainWindow):
         self._tabs.addTab(self._tracking_tab, "Tracking regions")
         self._tabs.addTab(self._counting_tab, "Counting regions")
         self._tabs.setCurrentWidget(self._about_tab)
-        self._update_trials_tab()
-        self._global_tab.tracking_type.currentIndexChanged.connect(self._update_trials_tab)
-        self._global_tab.experimentTypeChanged.connect(self._update_trials_tab)
+        self._update_region_tabs()
+        self._global_tab.tracking_type.currentIndexChanged.connect(self._update_region_tabs)
+        self._global_tab.experimentTypeChanged.connect(self._update_region_tabs)
         ## Tubes edited on the Tracking regions tab show up as rows.
         self._tabs.currentChanged.connect(self._on_tab_changed)
         for tab in (self._tracking_tab, self._trials_tab):
@@ -416,8 +418,8 @@ class ConfigEditorWindow(QMainWindow):
             else:
                 self._tracking_tab.merge_region_names(self._tracking_tab.data_region_names())
         ## After the tubes: a trial's rows are its tubes.
-        self._trials_tab.load(config)
-        self._update_trials_tab()
+        self._trials_tab.load(config, ddrop_design=self._is_ddrop())
+        self._update_region_tabs()
         self._current_path = path
         self._remember_as_read(path, text)
         self._disk_text = yaml.safe_dump(config, default_flow_style=False, sort_keys=False)
@@ -442,14 +444,23 @@ class ConfigEditorWindow(QMainWindow):
     def _is_ddrop(self) -> bool:
         return self._global_tab.tracking_type.currentData() == "DDROPTRACKER"
 
-    def _update_trials_tab(self, *_args) -> None:
-        """Put the Trials tab after Tracking regions for a DDrop tracker, or
-        while it holds trials (so a trials: section the analysis would refuse
-        can be seen and cleared); take it out otherwise."""
-        shown = self._is_ddrop() or bool(self._trials_tab.dump()["trials"])
+    def _update_region_tabs(self, *_args) -> None:
+        """For a DDrop tracker, the Trials tab in the place of Tracking
+        regions: its design is trial by trial (ADR-0025). Otherwise Tracking
+        regions, and the Trials tab after it only while it holds trials (so a
+        trials: section the analysis would refuse can be seen and cleared)."""
+        ddrop = self._is_ddrop()
+        index = self._tabs.indexOf(self._tracking_tab)
+        if ddrop and index >= 0:
+            self._tabs.removeTab(index)
+        elif not ddrop and index < 0:
+            self._tabs.insertTab(self._tabs.indexOf(self._global_tab) + 1,
+                                 self._tracking_tab, "Tracking regions")
+        shown = ddrop or bool(self._trials_tab.dump()["trials"])
         index = self._tabs.indexOf(self._trials_tab)
         if shown and index < 0:
-            self._tabs.insertTab(self._tabs.indexOf(self._tracking_tab) + 1,
+            anchor = self._tracking_tab if not ddrop else self._global_tab
+            self._tabs.insertTab(self._tabs.indexOf(anchor) + 1,
                                  self._trials_tab, "Trials")
         elif not shown and index >= 0:
             self._tabs.removeTab(index)
@@ -497,16 +508,25 @@ class ConfigEditorWindow(QMainWindow):
                 "each trial its tubes, and only a DDrop experiment has trials. "
                 "Choose the DDrop Experiment type first, or leave the column out.")
             return False
+        if self._is_ddrop() and not design.trials:
+            QMessageBox.warning(
+                self, title,
+                f"{path.name} was not imported: a DDrop experiment's tracking "
+                "regions hold different flies in different trials, so its "
+                "design gives each trial's regions their own. Add a Trial (or "
+                "Run) column, and a Fly column for flies dropped again.")
+            return False
         summary = "\n".join(self._design_summary(design, path))
         if ask and QMessageBox.question(
                 self, title, f"{summary}\n\nImport it? Nothing is saved until "
                              "you press Save.") != QMessageBox.StandardButton.Yes:
             return False
         self._global_tab.add_levels(design.added)
-        self._tracking_tab.apply_treatments(design.regions)
         if design.trials:
             self._trials_tab.apply_design(design.trials)
-        self._update_trials_tab()
+        else:
+            self._tracking_tab.apply_treatments(design.regions)
+        self._update_region_tabs()
         self._tabs.setCurrentWidget(self._trials_tab if design.trials
                                     else self._tracking_tab)
         return True
@@ -519,39 +539,43 @@ class ConfigEditorWindow(QMainWindow):
 
         lines = [f"{path.name}: {design.rows} rows."]
         have = self._tracking_tab.region_names()
-        new = [t for t in design.regions if t not in have]
-        line = f"{len(design.regions)} tubes"
-        if new:
-            line += (f", {len(new)} of them not in the table yet and added: "
-                     + ", ".join(new[:12]) + (" ..." if len(new) > 12 else ""))
-        lines.append(line + ".")
-        counts = Counter(design.treatment(levels) or "no treatment"
-                         for levels in design.regions.values())
-        lines.append("Tube treatments: " + ", ".join(
-            f"{name} ×{n}" for name, n in counts.items()) + ".")
         if design.trials:
             trials = sorted({t for t, _ in design.trials})
-            flies = {e["fly"] for e in design.trials.values() if e["fly"]}
-            own = sum(1 for e in design.trials.values() if e["levels"] is not None)
-            line = (f"Trials {ddrop._spans(trials)}: {len(design.trials)} tube-trials, "
-                    f"{len(flies)} flies named")
-            if own:
-                line += f"; {own} tube-trials take a treatment other than their tube's"
-            lines.append(line + ".")
+            flies = ddrop.flies_by_treatment(
+                (e["fly"] or ddrop.default_fly(t, tube), design.treatment(e["levels"]))
+                for (t, tube), e in design.trials.items())
+            named = len({e["fly"] for e in design.trials.values() if e["fly"]})
+            lines.append(
+                f"Trials {ddrop._spans(trials)}: {len(design.trials)} tracking "
+                f"regions across them, in {len(design.tubes())} tracking regions; "
+                f"{named} flies named, the rest a fly each.")
+            lines.append("Flies by treatment: " + ", ".join(
+                f"{name} ×{n}" for name, n in flies.items()) + ".")
             if self._trials_tab.dump()["trials"]:
                 lines.append("The trials, flies and treatments the Trials tab "
                              "assigns now are replaced by the file's.")
+        else:
+            new = [t for t in design.regions if t not in have]
+            line = f"{len(design.regions)} tubes"
+            if new:
+                line += (f", {len(new)} of them not in the table yet and added: "
+                         + ", ".join(new[:12]) + (" ..." if len(new) > 12 else ""))
+            lines.append(line + ".")
+            counts = Counter(design.treatment(levels) or "no treatment"
+                             for levels in design.regions.values())
+            lines.append("Tube treatments: " + ", ".join(
+                f"{name} ×{n}" for name, n in counts.items()) + ".")
         if design.added:
             lines.append("Added to the design: " + "; ".join(
                 f"{f}: {', '.join(levels)}" for f, levels in design.added.items()) + ".")
         if design.ignored:
             lines.append("Columns not read: " + ", ".join(design.ignored) + ".")
         kept = [t for t in have if t not in design.regions]
-        if kept:
+        if kept and not design.trials:
             lines.append("Tubes not in the file keep their treatments: "
                          + ", ".join(kept[:12]) + (" ..." if len(kept) > 12 else "") + ".")
         recorded = self._tracking_tab.data_region_names()
-        strangers = [t for t in design.regions if recorded and t not in recorded]
+        strangers = [t for t in design.tubes() if recorded and t not in recorded]
         if strangers:
             lines.append("Not tracking regions of the recording (check the "
                          "names): " + ", ".join(strangers[:12])
@@ -918,8 +942,16 @@ class ConfigEditorWindow(QMainWindow):
         # user deleted every region" — not "this tab has nothing to say".
         # config.update({}) used to be a no-op, which silently wrote the
         # previous plate's regions back out.
-        for section in (self._tracking_tab.dump(), self._trials_tab.dump(),
-                        self._counting_tab.dump()):
+        sections = [self._trials_tab.dump(), self._counting_tab.dump()]
+        if self._is_ddrop():
+            # A DDrop recording's tubes are its trial files' and their design
+            # is trials:, so tracking_regions says nothing (ADR-0025): empty,
+            # as a new DDrop config writes it.
+            if "tracking_regions" in config or not self._loaded_config:
+                config["tracking_regions"] = {}
+        else:
+            sections.insert(0, self._tracking_tab.dump())
+        for section in sections:
             for key, value in section.items():
                 if value:
                     config[key] = value

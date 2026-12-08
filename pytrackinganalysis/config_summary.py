@@ -39,6 +39,24 @@ def summarize(config) -> list[tuple[str, str]]:
     else:
         rows.append(("Phases", "none (flat)"))
 
+    if tracking_type == "DDROPTRACKER":
+        ## A DDrop design is by trial (ADR-0025): its tubes are the trial
+        ## files', and each one's fly and treatment the trial's.
+        from . import ddrop
+
+        trials = {t for t, _region in ddrop.read_trials(config)}
+        rows.append(("Trials named", str(len(trials)) if trials else "none yet"))
+        flies = ddrop.config_flies_by_treatment(config)
+        if flies:
+            rows.append(("Flies", ", ".join(f"{name} ×{n}" for name, n in flies.items())))
+        counting = config.get("counting_regions") or {}
+        if counting:
+            rows.append(("Counting regions", ", ".join(str(k) for k in counting)))
+        factors = g.get("experimental_design_factors") or {}
+        if factors:
+            rows.append(("Design factors", ", ".join(str(k) for k in factors)))
+        return rows
+
     regions = config.get("tracking_regions") or {}
     rows.append(("Tracking regions", str(len(regions))))
 

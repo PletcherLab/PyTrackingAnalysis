@@ -45,6 +45,8 @@ A tube a Trial does not name takes its region's treatment from
 `tracking_regions` and a fly of its own (`trial<N>-<region>`). Validation
 refuses `trials:` outside a DDrop experiment, unknown regions or keys, one fly
 in two tubes of a Trial, and one fly with two treatments.
+*(Superseded 2026-12-07 by ADR-0025: `trials:` is the whole design; a tube
+it does not name is unassigned, and `tracking_regions` stays empty.)*
 
 **The fly is the unit.** `Arena.summarize()` returns one row per fly, the
 mean of its Trials, after exclusions (a removed region takes every Trial of

@@ -1318,3 +1318,48 @@ def test_dialog_infers_a_custom_designs_tracking_type(qapp, tmp_path):
     assert saved["global"]["tracking_type"] == "TWOCHOICETRACKER"
     assert prj.Project(str(wrap)).tracking_type_name == "TWOCHOICETRACKER"
     dlg.close()
+
+
+def test_dialog_a_type_chosen_after_another_drops_its_defaults(qapp, tmp_path):
+    """The dialog opens on Valence; a DDrop Project chosen there used to keep
+    Valence's Light/NoLight and movement thresholds. A value typed in stays."""
+    from pytrackinganalysis.apps.hub import ProjectInfoDialog
+
+    dlg = ProjectInfoDialog(None, start_dir=str(tmp_path / "P"))
+    assert dlg.type_combo.currentData() == "Valence"
+    assert dlg.counting_edit.text() == "Light, NoLight"
+    dlg.type_combo.setCurrentIndex(dlg.type_combo.findData("Custom"))
+    assert dlg.counting_edit.text() == ""
+    dlg.counting_edit.setText("Left, Right")
+    dlg.type_combo.setCurrentIndex(dlg.type_combo.findData("Valence"))
+    assert dlg.counting_edit.text() == "Left, Right"
+    assert dlg.min_movement_edit.text() == "140" and dlg.min_movement_edit.isEnabled()
+    dlg.close()
+
+
+def test_dialog_a_ddrop_design_has_no_counting_regions_or_thresholds(qapp, tmp_path):
+    from pytrackinganalysis.apps.hub import ProjectInfoDialog
+
+    target = tmp_path / "P"
+    dlg = ProjectInfoDialog(None, start_dir=str(target))
+    dlg.type_combo.setCurrentIndex(dlg.type_combo.findData("DDrop"))
+    assert dlg.counting_edit.text() == ""
+    for edit in (dlg.min_transitions_edit, dlg.min_movement_edit):
+        assert edit.text() == "" and not edit.isEnabled()
+    dlg._save()
+    design = yaml.safe_load((target / "project.yaml").read_text())["design"]
+    assert "counting_regions" not in design
+    assert not {"min_transitions", "min_movement"} & set(design["global"])
+    dlg.close()
+
+    ## An existing DDrop design that carries them loses them on save.
+    meta = yaml.safe_load((target / "project.yaml").read_text())
+    meta["design"]["global"].update(min_transitions=5, min_movement=140)
+    (target / "project.yaml").write_text(yaml.safe_dump(meta))
+    dlg = ProjectInfoDialog(None, start_dir=str(target))
+    assert dlg.type_combo.currentData() == "DDrop"
+    assert dlg.min_movement_edit.text() == "" and not dlg.min_movement_edit.isEnabled()
+    dlg._save()
+    design = yaml.safe_load((target / "project.yaml").read_text())["design"]
+    assert not {"min_transitions", "min_movement"} & set(design["global"])
+    dlg.close()

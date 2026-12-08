@@ -317,8 +317,10 @@ class Arena:
         notes = list(found.notes)
         observation = float(self.parameters.observation_seconds)
         trackers = []
+        recorded: dict = {}
         for trial, path in found.files.items():
             raw = ddrop.read_trial_file(path)
+            recorded[trial] = set(raw['TrackingRegion'].astype(str)) if len(raw) else set()
             ## Every rig preset times frames by MSec; the recording's end is
             ## where later checkpoints stop being measured.
             trial_seconds = None
@@ -340,13 +342,24 @@ class Arena:
                                  f"{observation:g} s, so the tube has no data.")
                     continue
                 trackers.append(((trial, region, object_id), tracker))
-        designed = sorted({t for (t, _region) in getattr(
-            self.experimental_design, 'trials', {}) or {}})
+        design = getattr(self.experimental_design, 'trials', {}) or {}
+        designed = sorted({t for (t, _region) in design})
         unfiled = [t for t in designed if t not in found.files]
         if unfiled:
             notes.append(
                 f"trials: names trial(s) {ddrop._spans(unfiled)} but the recording "
                 "has no file for them; they are not in the results.")
+        ## A tube the design names that its trial's file never tracked: a
+        ## misspelt region, or a design meant for another recording.
+        unseen: dict = {}
+        for trial, region in sorted(design):
+            if trial in recorded and region not in recorded[trial]:
+                unseen.setdefault(region, []).append(trial)
+        for region, trials in natsorted(unseen.items()):
+            notes.append(
+                f"trials: names {region} in trial(s) {ddrop._spans(trials)}, but "
+                f"{'that file has' if len(trials) == 1 else 'those files have'} "
+                f"no tracking region {region}.")
         order = natsorted(trackers, key=lambda item: (item[0][0], str(item[0][1]), str(item[0][2])))
         self.trackers = OrderedDict((tracker.name, tracker) for _key, tracker in order)
         self.ddrop_notes = notes
@@ -1033,11 +1046,13 @@ class Arena:
         plt.show()
 
     def plot_ddrop_metrics(self, metrics=None):
-        """One dot per fly (its trials averaged) for each tested metric, by
+        """One dot per fly (its trials averaged) for each of the reports'
+        DDrop measures (:func:`ddrop.report_metrics`), or *metrics*, by
         treatment, with the treatment mean."""
         from . import ddrop_analysis
-        metrics = list(metrics or ddrop.PRIMARY_METRICS + ddrop.SECONDARY_METRICS)
-        ddrop_analysis.metrics_figure(self.summarize(), metrics, self.experiment_name)
+        flies = self.summarize()
+        metrics = list(metrics or ddrop.report_metrics(flies.columns))
+        ddrop_analysis.metrics_figure(flies, metrics, self.experiment_name)
         plt.show()
 
     def plot_ddrop_latency(self):

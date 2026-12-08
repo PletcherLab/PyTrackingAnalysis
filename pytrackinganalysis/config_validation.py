@@ -213,7 +213,9 @@ def validate_config(config) -> list[str]:
                 )
 
     tracking_regions = config.get('tracking_regions')
-    if not tracking_regions:
+    if not tracking_regions and tracking_type == 'DDROPTRACKER':
+        pass  # a DDrop recording's tubes come from its trial files (ADR-0025)
+    elif not tracking_regions:
         problems.append("No tracking_regions defined — the analysis would have nothing to load.")
     elif not isinstance(tracking_regions, dict):
         problems.append("'tracking_regions:' must be a mapping of region name to settings.")
@@ -264,7 +266,11 @@ def validate_config(config) -> list[str]:
 
     # trials: (ADR-0022) maps each DDrop trial's tubes to a treatment and a
     # fly. Only a DDrop tracker reads it, so anywhere else it is an error
-    # rather than a design silently not applied.
+    # rather than a design silently not applied. For a DDrop tracker it is
+    # the whole design, and tracking_regions says nothing (ADR-0025).
+    if tracking_type == 'DDROPTRACKER':
+        from . import ddrop
+        problems += ddrop.region_problems(config)
     if config.get('trials') is not None:
         from . import ddrop
         if tracking_type != 'DDROPTRACKER':
@@ -313,7 +319,32 @@ def config_warnings(config) -> list[str]:
     """
     if not isinstance(config, dict):
         return []
-    return _data_folder_warnings(config) + _about_warnings(config)
+    return (_data_folder_warnings(config) + _about_warnings(config)
+            + _unused_threshold_warnings(config))
+
+
+def _unused_threshold_warnings(config: dict) -> list[str]:
+    """``min_transitions`` or ``min_movement`` in the config of a type that
+    has no such criterion (only Valence has them): never read, so a reader
+    should not think it applied."""
+    global_cfg = config.get('global')
+    if not isinstance(global_cfg, dict):
+        return []
+    from . import experiment_types
+    try:
+        exp_type = experiment_types.get_experiment_type(global_cfg.get('experiment_type'))
+    except ValueError:
+        return []
+    if exp_type.is_custom:
+        return []
+    unused = [key for key, default in (("min_transitions", exp_type.default_min_transitions),
+                                       ("min_movement", exp_type.default_min_movement))
+              if key in global_cfg and default is None]
+    if not unused:
+        return []
+    verb, them = ("is", "it") if len(unused) == 1 else ("are", "them")
+    return [f"{' and '.join(unused)} {verb} not used by a {exp_type.display_name} "
+            f"and {verb} ignored; remove {them} from global:."]
 
 
 def _data_folder_warnings(config: dict) -> list[str]:

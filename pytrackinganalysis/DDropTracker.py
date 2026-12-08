@@ -12,13 +12,18 @@ class DDropTracker(Tracker.Tracker):
     """A tube's fly over one trial: the base tracker's movement measures plus
     the climbing measures of :mod:`pytrackinganalysis.ddrop`.
 
-    DTrack's ``RelY`` grows downward from the ROI's centre; it is negated on
-    the way in, so ``Ypos_mm`` grows upward like the climb. Frames after the
-    observation window (``parameters.observation_seconds``) are dropped before
-    anything is computed, so every measure covers the same seconds.
+    The tube's fly and treatment are the trial's (``trials:``), never the
+    tracking region's, and its location multipliers are the type's
+    (:data:`ddrop.X_LOCATION_MULTIPLIER`, :data:`ddrop.Y_LOCATION_MULTIPLIER`):
+    DTrack's ``RelY`` grows downward from the ROI's centre, so a climb is
+    ``RelY`` times -1 (ADR-0025). Frames after the observation window
+    (``parameters.observation_seconds``) are dropped before anything is
+    computed, so every measure covers the same seconds.
     """
 
     speed_min_periods = 1
+    #: A tube's design is its trial's, so the config lists no tubes.
+    region_in_config = False
 
     def __init__(self, tracking_region_id, object_id, tracking_regions, counting_regions,
                  parameters, exp_design, rawdata, trial, trial_seconds=None):
@@ -26,7 +31,7 @@ class DDropTracker(Tracker.Tracker):
         #: When the trial's recording ended (s), or None when unknown.
         self.trial_seconds = trial_seconds
         rawdata = rawdata.copy()
-        rawdata['RelY'] = -pd.to_numeric(rawdata['RelY'], errors='coerce')
+        rawdata['RelY'] = pd.to_numeric(rawdata['RelY'], errors='coerce')
         super().__init__(tracking_region_id, object_id, tracking_regions, counting_regions,
                          parameters, exp_design, rawdata)
 
@@ -34,14 +39,10 @@ class DDropTracker(Tracker.Tracker):
             treatment, fly = exp_design.trial_assignment(self.trial, tracking_region_id)
         else:
             treatment, fly = '', ddrop.default_fly(self.trial, tracking_region_id)
-        design = self.tracking_region_design
-        if design is None or len(design) == 0:
-            design = pd.DataFrame([[tracking_region_id, '', 1, 1]],
-                                  columns=['RegionName', 'Treatment',
-                                           'XLocationMultiplier', 'YLocationMultiplier'])
-        design = design.copy()
-        design['Treatment'] = treatment
-        self.tracking_region_design = design
+        self.tracking_region_design = pd.DataFrame(
+            [[tracking_region_id, treatment, ddrop.X_LOCATION_MULTIPLIER,
+              ddrop.Y_LOCATION_MULTIPLIER]],
+            columns=['RegionName', 'Treatment', 'XLocationMultiplier', 'YLocationMultiplier'])
         self.fly = fly
 
         roi = self.tracking_region_roi
@@ -70,7 +71,7 @@ class DDropTracker(Tracker.Tracker):
     def heights_px(self, data=None):
         """Height above the bottom of the tube (px), per frame of *data*."""
         data = self.rawdata if data is None else data
-        return data['RelY'] + self.tube_height_px / 2
+        return data['RelY'] * ddrop.Y_LOCATION_MULTIPLIER + self.tube_height_px / 2
 
     def height_trace(self):
         """``(seconds, height_mm)`` over the high-quality frames: the climb."""
