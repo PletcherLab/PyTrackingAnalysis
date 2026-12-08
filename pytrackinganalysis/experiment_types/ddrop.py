@@ -49,7 +49,38 @@ class DDropExperimentType(ExperimentType):
         return report_figures.build_ddrop_sections(experiment)
 
     def output_manifest(self) -> list[str]:
-        return ["_Summary.csv", "_Summary_PerTrial.csv", "_Stats.txt"]
+        return ["_Summary.csv", "_Summary_PerTrial.csv", "_Stats.txt",
+                "_DDrop_Effects.csv"]
+
+    # ---- analyses beyond the per-metric tests (ADR-0023) ---------------
+
+    def analysis_appendix(self, experiment) -> tuple[list, dict]:
+        from .. import ddrop_analysis
+        flies = experiment.arena.summarize()
+        trials = experiment.arena.summarize(per_trial=True)
+        observation = float(experiment.parameters.observation_seconds)
+        return (ddrop_analysis.stats_lines(flies, trials, observation),
+                {"_DDrop_Effects.csv": ddrop_analysis.effects(flies)})
+
+    def _project_tables(self, project, summary):
+        """The pooled flies, the replicates' trials and the observation."""
+        names = list(dict.fromkeys(summary["Experiment"].astype(str)))
+        trials = project.replicate_frames("_Summary_PerTrial.csv", names)
+        seconds = {float(project._global(n).get(
+            "observation_seconds", ddrop.DEFAULT_OBSERVATION_SECONDS)) for n in names}
+        return summary, trials, max(seconds or {ddrop.DEFAULT_OBSERVATION_SECONDS})
+
+    def project_analysis_appendix(self, project, summary) -> tuple[list, dict]:
+        from .. import ddrop_analysis
+        flies, trials, observation = self._project_tables(project, summary)
+        return (ddrop_analysis.stats_lines(flies, trials, observation),
+                {"_DDrop_Effects.csv": ddrop_analysis.effects(flies)})
+
+    def project_report_sections(self, project, summary) -> list:
+        from .. import report_figures
+        flies, trials, observation = self._project_tables(project, summary)
+        return report_figures.ddrop_analysis_blocks(flies, trials, observation,
+                                                    project.name)
 
     def ai_summary_prompt(self) -> str:
         return super().ai_summary_prompt() + (

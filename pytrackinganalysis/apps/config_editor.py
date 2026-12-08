@@ -53,6 +53,7 @@ from PyQt6.QtWidgets import (
 from .. import APP_NAME
 from .. import about as about_mod
 from .. import config_validation
+from .. import design_csv
 from .. import layout
 from .. import experiment_types as _et
 from .. import project as project_mod
@@ -77,6 +78,7 @@ from ._config_tabs import (
     DesignTab,
     GlobalTab,
     TrackingRegionsTab,
+    TrialsTab,
 )
 
 #: The window's title with no file open, and the title the Lab Hub's App
@@ -268,12 +270,24 @@ class ConfigEditorWindow(QMainWindow):
         self._counting_tab = CountingRegionsTab()
         self._about_tab = AboutTab(self._global_tab, person=self.person)
         self._design_tab = DesignTab(self._global_tab, self._about_tab)
+        ## A DDrop experiment's trials and flies (ADR-0022): in the tab bar
+        ## only for the DDrop tracker, or while the config has a trials:
+        ## section, so every other experiment keeps the tabs it always had.
+        self._trials_tab = TrialsTab(self._global_tab, self._tracking_tab)
         self._tabs.addTab(self._about_tab, "About")
         self._tabs.addTab(self._design_tab, "Design")
         self._tabs.addTab(self._global_tab, "Global")
         self._tabs.addTab(self._tracking_tab, "Tracking regions")
         self._tabs.addTab(self._counting_tab, "Counting regions")
         self._tabs.setCurrentWidget(self._about_tab)
+        self._update_trials_tab()
+        self._global_tab.tracking_type.currentIndexChanged.connect(self._update_trials_tab)
+        self._global_tab.experimentTypeChanged.connect(self._update_trials_tab)
+        ## Tubes edited on the Tracking regions tab show up as rows.
+        self._tabs.currentChanged.connect(self._on_tab_changed)
+        for tab in (self._tracking_tab, self._trials_tab):
+            tab.import_btn.clicked.connect(self._import_design_csv)
+            tab.export_btn.clicked.connect(self._export_design_csv)
         # When the user picks a typed Experiment Type, offer to seed its required
         # counting regions (never deleting existing ones).
         self._global_tab.experimentTypeChanged.connect(self._maybe_seed_required_regions)
@@ -401,6 +415,9 @@ class ConfigEditorWindow(QMainWindow):
                 self._tracking_tab.set_region_names(expected, self._plate(t, rig))
             else:
                 self._tracking_tab.merge_region_names(self._tracking_tab.data_region_names())
+        ## After the tubes: a trial's rows are its tubes.
+        self._trials_tab.load(config)
+        self._update_trials_tab()
         self._current_path = path
         self._remember_as_read(path, text)
         self._disk_text = yaml.safe_dump(config, default_flow_style=False, sort_keys=False)
@@ -419,6 +436,153 @@ class ConfigEditorWindow(QMainWindow):
         self._tracking_tab.set_regions_source(
             lambda: project_mod.tracking_regions_in_data(folder))
         self._tracking_tab.set_removals_location(folder)
+        self._trials_tab.set_trials_source(
+            lambda: project_mod.trial_files_in_data(folder))
+
+    def _is_ddrop(self) -> bool:
+        return self._global_tab.tracking_type.currentData() == "DDROPTRACKER"
+
+    def _update_trials_tab(self, *_args) -> None:
+        """Put the Trials tab after Tracking regions for a DDrop tracker, or
+        while it holds trials (so a trials: section the analysis would refuse
+        can be seen and cleared); take it out otherwise."""
+        shown = self._is_ddrop() or bool(self._trials_tab.dump()["trials"])
+        index = self._tabs.indexOf(self._trials_tab)
+        if shown and index < 0:
+            self._tabs.insertTab(self._tabs.indexOf(self._tracking_tab) + 1,
+                                 self._trials_tab, "Trials")
+        elif not shown and index >= 0:
+            self._tabs.removeTab(index)
+
+    def _on_tab_changed(self, index: int) -> None:
+        if self._tabs.widget(index) is self._trials_tab:
+            self._trials_tab.refresh()
+
+    # ==================================================================
+    # A design from a CSV
+    # ==================================================================
+
+    def _design_csv_start(self) -> str:
+        """Where the import dialog opens: the R code's ExpDesign.csv when the
+        recording has one, else the replicate's folder."""
+        folder = self._replicate or (self._current_path.parent if self._current_path
+                                     else Path.cwd())
+        location = layout.data_location(str(folder))
+        if not location.problem:
+            for name in sorted(os.listdir(location.path)) if os.path.isdir(location.path) else ():
+                if name.lower() == "expdesign.csv":
+                    return os.path.join(location.path, name)
+        return str(folder)
+
+    def _import_design_csv(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Import design CSV", self._design_csv_start(),
+            "CSV files (*.csv *.txt);;All files (*)")
+        if path:
+            self.import_design_csv(Path(path))
+
+    def import_design_csv(self, path: Path, *, ask: bool = True) -> bool:
+        """Fill the tables from the design CSV at *path*, once the user has
+        seen what it does; True when it was imported. Nothing is saved."""
+        title = "Import design CSV"
+        try:
+            design = design_csv.read_design_csv(path, self._global_tab.get_factors())
+        except (OSError, UnicodeDecodeError, ValueError) as err:
+            QMessageBox.warning(self, title, f"{path.name} was not imported.\n\n{err}")
+            return False
+        if design.trials and not self._is_ddrop():
+            QMessageBox.warning(
+                self, title,
+                f"{path.name} was not imported: its Run or Trial column gives "
+                "each trial its tubes, and only a DDrop experiment has trials. "
+                "Choose the DDrop Experiment type first, or leave the column out.")
+            return False
+        summary = "\n".join(self._design_summary(design, path))
+        if ask and QMessageBox.question(
+                self, title, f"{summary}\n\nImport it? Nothing is saved until "
+                             "you press Save.") != QMessageBox.StandardButton.Yes:
+            return False
+        self._global_tab.add_levels(design.added)
+        self._tracking_tab.apply_treatments(design.regions)
+        if design.trials:
+            self._trials_tab.apply_design(design.trials)
+        self._update_trials_tab()
+        self._tabs.setCurrentWidget(self._trials_tab if design.trials
+                                    else self._tracking_tab)
+        return True
+
+    def _design_summary(self, design, path: Path) -> list[str]:
+        """What importing *design* will do, in a few lines."""
+        from collections import Counter
+
+        from .. import ddrop
+
+        lines = [f"{path.name}: {design.rows} rows."]
+        have = self._tracking_tab.region_names()
+        new = [t for t in design.regions if t not in have]
+        line = f"{len(design.regions)} tubes"
+        if new:
+            line += (f", {len(new)} of them not in the table yet and added: "
+                     + ", ".join(new[:12]) + (" ..." if len(new) > 12 else ""))
+        lines.append(line + ".")
+        counts = Counter(design.treatment(levels) or "no treatment"
+                         for levels in design.regions.values())
+        lines.append("Tube treatments: " + ", ".join(
+            f"{name} ×{n}" for name, n in counts.items()) + ".")
+        if design.trials:
+            trials = sorted({t for t, _ in design.trials})
+            flies = {e["fly"] for e in design.trials.values() if e["fly"]}
+            own = sum(1 for e in design.trials.values() if e["levels"] is not None)
+            line = (f"Trials {ddrop._spans(trials)}: {len(design.trials)} tube-trials, "
+                    f"{len(flies)} flies named")
+            if own:
+                line += f"; {own} tube-trials take a treatment other than their tube's"
+            lines.append(line + ".")
+            if self._trials_tab.dump()["trials"]:
+                lines.append("The trials, flies and treatments the Trials tab "
+                             "assigns now are replaced by the file's.")
+        if design.added:
+            lines.append("Added to the design: " + "; ".join(
+                f"{f}: {', '.join(levels)}" for f, levels in design.added.items()) + ".")
+        if design.ignored:
+            lines.append("Columns not read: " + ", ".join(design.ignored) + ".")
+        kept = [t for t in have if t not in design.regions]
+        if kept:
+            lines.append("Tubes not in the file keep their treatments: "
+                         + ", ".join(kept[:12]) + (" ..." if len(kept) > 12 else "") + ".")
+        recorded = self._tracking_tab.data_region_names()
+        strangers = [t for t in design.regions if recorded and t not in recorded]
+        if strangers:
+            lines.append("Not tracking regions of the recording (check the "
+                         "names): " + ", ".join(strangers[:12])
+                         + (" ..." if len(strangers) > 12 else "") + ".")
+        return lines
+
+    def _export_design_csv(self) -> None:
+        factors = self._global_tab.get_factors()
+        if self._is_ddrop():
+            self._trials_tab.refresh()
+            rows = self._trials_tab.design_rows()
+        else:
+            rows = {}
+        text = (design_csv.design_csv_text(factors, {}, rows) if rows else
+                design_csv.design_csv_text(factors, self._tracking_tab.levels_by_region()))
+        folder = self._replicate or (self._current_path.parent if self._current_path
+                                     else Path.cwd())
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Export design CSV", str(Path(folder) / "design.csv"),
+            "CSV files (*.csv);;All files (*)")
+        if not path:
+            return
+        try:
+            atomic_write_text(path, lambda handle: handle.write(text))
+        except OSError as err:
+            QMessageBox.critical(self, "Export design CSV", f"Could not write it:\n{err}")
+            return
+        QMessageBox.information(
+            self, "Export design CSV",
+            f"Design written to:\n{path}\n\nFill it in, then Import design "
+            "CSV to bring it back.")
 
     def _save(self) -> None:
         if self._current_path is None:
@@ -754,7 +918,8 @@ class ConfigEditorWindow(QMainWindow):
         # user deleted every region" — not "this tab has nothing to say".
         # config.update({}) used to be a no-op, which silently wrote the
         # previous plate's regions back out.
-        for section in (self._tracking_tab.dump(), self._counting_tab.dump()):
+        for section in (self._tracking_tab.dump(), self._trials_tab.dump(),
+                        self._counting_tab.dump()):
             for key, value in section.items():
                 if value:
                     config[key] = value
@@ -876,7 +1041,7 @@ class ConfigEditorWindow(QMainWindow):
 
     # Top-level sections this window renders and therefore owns; everything
     # else in the document belongs to whoever wrote it.
-    _OWNED_SECTIONS = ("global", "tracking_regions", "counting_regions",
+    _OWNED_SECTIONS = ("global", "tracking_regions", "trials", "counting_regions",
                        about_mod.ABOUT_KEY)
 
     def _reload_external_changes(self, path: str = "") -> None:

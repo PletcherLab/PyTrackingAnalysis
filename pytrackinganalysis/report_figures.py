@@ -512,6 +512,134 @@ def build_ddrop_sections(experiment) -> list:
                                         caption=caption))
         except Exception:  # noqa: BLE001
             plt.close("all")
+    try:
+        flies = arena.summarize()
+        trials = arena.summarize(per_trial=True)
+    except Exception:  # noqa: BLE001
+        return blocks
+    return blocks + ddrop_analysis_blocks(
+        flies, trials, float(experiment.parameters.observation_seconds),
+        arena.experiment_name)
+
+
+def _fmt_p(value) -> str:
+    return "—" if value is None or value != value else f"{value:.3g}"
+
+
+def ddrop_analysis_blocks(flies, trials, observation, title,
+                          max_effects: int = 15) -> list:
+    """The DDrop analyses (ADR-0023) as report blocks, for one recording or
+    a Project's pooled flies: latency curves and their tests, reaching the
+    top, the measures' structure and Climbing Index, and the effect table.
+    A block that cannot be built is skipped."""
+    from . import ddrop_analysis as da
+
+    project = "Experiment" in getattr(flies, "columns", []) \
+        and flies["Experiment"].nunique() > 1
+    blocks: list = []
+
+    tests = []
+    if trials is not None:
+        try:
+            tests = da.latency_tests(trials, observation)
+            blocks.append(_fig_to_block(
+                da.latency_figure(trials, observation, title, tests),
+                title="Latency to each height",
+                caption="Share of knock-down trials in which the fly had passed "
+                        "each height, over the observation (Kaplan–Meier; trials "
+                        "are censored only at its end). Trials a fly started "
+                        "above 25% of the tube in are left out."))
+        except Exception:  # noqa: BLE001
+            plt.close("all")
+    rows, levels = [], []
+    for test in tests:
+        for r in test["rows"] or [None]:
+            reached = ", ".join(f"{t} {a}/{n}" for t, (a, n) in test["reached"].items())
+            if r is None:
+                rows.append([f"{test['height']}%", reached, "—", "—",
+                             _fmt_p(test["p_logrank"]), test["note"] or "—"])
+                levels.append(None)
+                continue
+            rows.append([f"{test['height']}%", reached,
+                         f"{r['level']} vs {r['reference']}: {r['hr']:.2f} "
+                         f"[{r['lo']:.2f}, {r['hi']:.2f}]",
+                         _fmt_p(r["p"]), _fmt_p(test["p_logrank"]), test["note"] or ""])
+            levels.append(m.Level.OK if r["p"] < 0.05 else None)
+    if trials is not None:
+        try:
+            reached = da.reached_tests(trials)
+            for r in reached["rows"] or [None]:
+                counts = ", ".join(f"{t} {a}/{n}"
+                                   for t, (a, n) in reached["reached"].items())
+                if r is None:
+                    rows.append([f"Reached {reached['height']}%", counts, "—", "—",
+                                 "—", reached["note"] or "—"])
+                    levels.append(None)
+                    continue
+                rows.append([f"Reached {reached['height']}%", counts,
+                             f"{r['level']} vs {r['reference']}: OR {r['or']:.2f} "
+                             f"[{r['lo']:.2f}, {r['hi']:.2f}]",
+                             _fmt_p(r["p"]), "—", reached["note"] or "logistic GEE"])
+                levels.append(m.Level.OK if r["p"] < 0.05 else None)
+        except Exception:  # noqa: BLE001
+            pass
+    if rows:
+        blocks.append(m.Table(
+            columns=["Height", "Reached / trials", "Hazard or odds ratio [95% CI]",
+                     "p (clustered)", "Log-rank p", "Note"],
+            rows=rows, row_levels=levels, title="Latency and reaching the top",
+            caption="Cox model (hazard ratio > 1: passes the height sooner) and "
+                    "logistic GEE (odds ratio > 1: reaches 90% more often), each "
+                    "treatment against the first, standard errors clustered by "
+                    "fly so repeated drops of one fly count once"
+                    + ("; stratified by (Cox) or adjusted for (GEE) replicate"
+                       if project else "")
+                    + ". Log-rank treats every trial as independent. Exploratory; "
+                      "uncorrected."))
+
+    try:
+        _index, used = da.climbing_index(flies)
+        blocks.append(_fig_to_block(
+            da.structure_figure(flies, title),
+            title="How the measures hang together",
+            caption="Left: Spearman correlations between measures, per fly. "
+                    "Middle: the flies on the first two principal components of "
+                    "the standardized measures. Right: the Climbing Index, each "
+                    "fly's mean signed z-score over " + ", ".join(used)
+                    + " (latency negated, so higher = climbs better); black bar "
+                      "= treatment mean."))
+    except Exception:  # noqa: BLE001
+        plt.close("all")
+    index_tests = da.climbing_index_tests(flies)
+    if len(index_tests):
+        blocks.append(m.Table(
+            columns=["Group A", "Group B", "Mean A", "Mean B", "Cohen's d", "Welch p"],
+            rows=[[f"{r['A']} (n={r['n_A']})", f"{r['B']} (n={r['n_B']})",
+                   f"{r['Mean_A']:+.2f}", f"{r['Mean_B']:+.2f}",
+                   f"{r['CohenD']:+.2f}", _fmt_p(r["p"])]
+                  for _, r in index_tests.iterrows()],
+            title="Climbing Index",
+            caption="Exploratory; a summary of the measures, not an extra "
+                    "outcome."))
+
+    table = da.effects(flies)
+    if len(table):
+        shown = table.head(max_effects)
+        blocks.append(m.Table(
+            columns=["Measure", "Group A", "Group B", "Mean A", "Mean B",
+                     "Cohen's d", "p", "q (BH)"],
+            rows=[[r["Measure"], f"{r['A']} (n={r['n_A']})", f"{r['B']} (n={r['n_B']})",
+                   f"{r['Mean_A']:.3g}", f"{r['Mean_B']:.3g}", f"{r['CohenD']:+.2f}",
+                   _fmt_p(r["p"]), _fmt_p(r["q"])] for _, r in shown.iterrows()],
+            row_levels=[m.Level.OK if r["q"] < 0.05 else None
+                        for _, r in shown.iterrows()],
+            title="Every measure, every pair of treatments",
+            caption=f"Per fly{', pooled across replicates' if project else ''}: "
+                    "Welch's t, Cohen's d (B − A over the pooled SD), q = "
+                    "Benjamini–Hochberg over all "
+                    f"{len(table)} rows; green = q < 0.05."
+                    + (f" The {len(shown)} smallest p are shown; all are in "
+                       "_DDrop_Effects.csv." if len(table) > len(shown) else "")))
     return blocks
 
 

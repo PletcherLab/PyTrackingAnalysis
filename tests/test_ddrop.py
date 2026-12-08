@@ -14,6 +14,8 @@ Trial 4 lasts only 10 s, so its later checkpoints are NA.
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -402,3 +404,30 @@ def test_run_analysis_writes_the_manifest(tmp_path, monkeypatch):
     summary = (root / "analysis" / f"{name}_experiment_summary.txt").read_text(
         encoding="utf-8")
     assert "Flies : 7 in 9 tube-trials; 2 dropped in more than one trial" in summary
+    ## The DDrop analyses (ADR-0023) follow the metrics.
+    assert "DDrop analyses (exploratory" in stats
+    effects = pd.read_csv(root / "analysis" / f"{name}_DDrop_Effects.csv")
+    assert {"Measure", "CohenD", "p", "q"} <= set(effects.columns)
+    assert set(effects["A"]) | set(effects["B"]) == {"Ctrl", "Treated"}
+
+
+def test_a_project_pools_the_replicates_trials(tmp_path):
+    import matplotlib
+    matplotlib.use("Agg")
+    from pytrackinganalysis import project as prj
+
+    prj.create_project_file(str(tmp_path), "Drops")
+    for name in ("Run1", "Run2"):
+        write_ddrop_recording(tmp_path / name, _REPEATED)
+    project = prj.Project(str(tmp_path))
+    assert project.run_all(make_reports=False, log=lambda *_a: None) == []
+    trials = project.replicate_frames("_Summary_PerTrial.csv")
+    assert len(trials) == 18 and set(trials["Experiment"]) == {"Run1", "Run2"}
+    assert project.replicate_frames("_No_Such.csv") is None
+
+    result = project.build_combined_analysis()
+    written = sorted(Path(w).name for w in result["written"])
+    assert "Drops_DDrop_Effects.csv" in written
+    text = (Path(project.analysis_path) / "Drops_Stats.txt").read_text(encoding="utf-8")
+    assert "DDrop analyses (exploratory" in text
+    assert "stratified by replicate" in text

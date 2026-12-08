@@ -90,6 +90,13 @@ TOPICS: tuple[HelpTopic, ...] = (
         "removed_regions.md",
     ),
     HelpTopic(
+        "ddrop",
+        "DDrop trials and flies",
+        "The Trials tab, flies dropped more than once, importing a design "
+        "from a CSV, and what a DDrop experiment measures.",
+        "ddrop.md",
+    ),
+    HelpTopic(
         "valence_statistics",
         "Valence statistics",
         "The Permutation Test, Factor Comparisons, Directional Hypotheses, "

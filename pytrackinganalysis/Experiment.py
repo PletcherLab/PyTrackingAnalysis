@@ -46,6 +46,8 @@ _TRACKING_TYPE_PLOTS = {
     Parameters.TrackingType.DDROPTRACKER: [
         ('plot_ddrop_climbing', {}),
         ('plot_ddrop_metrics', {}),
+        ('plot_ddrop_latency', {}),
+        ('plot_ddrop_structure', {}),
     ],
     ## A plain tracking-class type whose trackers produce the standard Tracker
     ## summary, so it gets the generic distance policy. Leaving it out of these
@@ -1344,6 +1346,7 @@ class Experiment:
         buf = io.StringIO()
         old_stdout = sys.stdout
         sys.stdout = buf
+        appendix_tables: dict = {}
         try:
             metrics = self._stats_metrics()
             tracking_type = self.parameters.get_tracking_type()
@@ -1388,6 +1391,16 @@ class Experiment:
                             )
                     except Exception as e:  # noqa: BLE001
                         print(f"Warning: could not run comparison for '{metric}': {e}")
+            ## The type's analyses beyond the per-metric tests (DDrop's
+            ## latencies, Climbing Index and effect table, ADR-0023).
+            try:
+                appendix_lines, appendix_tables = \
+                    self.experiment_type.analysis_appendix(self)
+            except Exception as e:  # noqa: BLE001
+                appendix_lines = [f"Warning: could not run the "
+                                  f"{self.experiment_type.display_name} analyses: {e}"]
+            for line in appendix_lines:
+                print(line)
         finally:
             sys.stdout = old_stdout
 
@@ -1399,6 +1412,11 @@ class Experiment:
             with open(path, 'w', encoding='utf-8') as f:
                 f.write(stats_text)
             print(f"Saved: {path}")
+            for suffix, table in appendix_tables.items():
+                path = os.path.join(self.analysis_path,
+                                    f"{self.arena.experiment_name}{suffix}")
+                table.to_csv(path, index=False, na_rep='NA')
+                print(f"Saved: {path}")
 
         return stats_text
 

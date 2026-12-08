@@ -87,7 +87,9 @@ flies); the drop as the unit (repeated drops of one fly are not independent).
   the Trial and the names may differ. This is a change to a shared contract
   and goes to LabData before DDrop recordings are filed.
 - The per-trial design is edited as YAML for now; a trial-by-tube grid in the
-  Config Editor is planned.
+  Config Editor is planned. *(Done, 2026-12-07: the Config Editor's Trials tab,
+  and a design imported from a CSV, ADR-0024.)*
 - The Project's Combined Analysis pools flies across Replicates as for any
   type; DDrop-specific Project analyses (latency survival curves, reached /
-  not reached, a composite score) are planned.
+  not reached, a composite score) are planned. *(Done, 2026-12-07: ADR-0023,
+  for one recording and for a Project.)*

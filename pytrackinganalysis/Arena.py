@@ -929,9 +929,8 @@ class Arena:
 
     def _ddrop_palette(self, treatments):
         """One colour per treatment, the same in every DDrop figure."""
-        ordered = natsorted({str(t) for t in treatments})
-        colours = sns.color_palette('tab10', n_colors=max(len(ordered), 1))
-        return {t: colours[i % len(colours)] for i, t in enumerate(ordered)}
+        from . import ddrop_analysis
+        return ddrop_analysis.palette(treatments)
 
     @staticmethod
     def _treatment_label(tracker):
@@ -1036,31 +1035,26 @@ class Arena:
     def plot_ddrop_metrics(self, metrics=None):
         """One dot per fly (its trials averaged) for each tested metric, by
         treatment, with the treatment mean."""
+        from . import ddrop_analysis
         metrics = list(metrics or ddrop.PRIMARY_METRICS + ddrop.SECONDARY_METRICS)
-        data = self.summarize()
-        data = data[data['Treatment'].astype(str).str.strip() != '']
-        if len(data) == 0:
-            raise ValueError("Nothing to plot: no fly in the analysis has a treatment.")
-        palette = self._ddrop_palette(data['Treatment'])
-        order = list(palette)
-        fig, axes = plt.subplots(1, len(metrics), figsize=(3.2 * len(metrics), 4),
-                                 squeeze=False)
-        for ax, metric in zip(axes[0], metrics):
-            values = data[['Treatment', metric]].copy()
-            values[metric] = pd.to_numeric(values[metric], errors='coerce')
-            values = values.dropna()
-            sns.stripplot(data=values, x='Treatment', y=metric, order=order, hue='Treatment',
-                          palette=palette, jitter=True, size=4, ax=ax, legend=False)
-            means = values.groupby('Treatment')[metric].mean()
-            for i, label in enumerate(order):
-                if label in means:
-                    ax.hlines(means[label], i - 0.25, i + 0.25, color='black', lw=1.5)
-            ax.set_title(ddrop.METRIC_LABELS.get(metric, metric), fontsize=9)
-            ax.set_xlabel('')
-            ax.set_ylabel(metric)
-            ax.tick_params(axis='x', labelrotation=30, labelsize=7)
-        fig.suptitle(f"{self.experiment_name} — per fly (n = {len(data)})", fontsize=10)
-        fig.tight_layout()
+        ddrop_analysis.metrics_figure(self.summarize(), metrics, self.experiment_name)
+        plt.show()
+
+    def plot_ddrop_latency(self):
+        """The share of knock-down trials past each climb height over time,
+        by treatment, with the Cox p (ADR-0023)."""
+        from . import ddrop_analysis
+        trials = self.summarize(per_trial=True)
+        obs = float(self.parameters.observation_seconds)
+        ddrop_analysis.latency_figure(trials, obs, self.experiment_name,
+                                      ddrop_analysis.latency_tests(trials, obs))
+        plt.show()
+
+    def plot_ddrop_structure(self):
+        """Correlations between the measures, a PCA of the flies and the
+        Climbing Index by treatment (ADR-0023)."""
+        from . import ddrop_analysis
+        ddrop_analysis.structure_figure(self.summarize(), self.experiment_name)
         plt.show()
 
     def plot_trackers_xy(self,range_minutes=(0,0)):

@@ -186,6 +186,21 @@ def has_experiment_data(path) -> bool:
                for entry in entries)
 
 
+def trial_files_in_data(path):
+    """The DDrop trial files (``<name>_Data_<N>.csv``) of the recording the
+    replicate in *path* reads — its own ``data/`` or the folder its
+    ``data_folder:`` names (ADR-0018) — as :class:`ddrop.TrialFiles`.
+    Raises ``ValueError`` or ``FileNotFoundError`` saying why there are none."""
+    from . import ddrop, layout
+
+    location = layout.data_location(str(path))
+    if location.problem:
+        raise ValueError(location.problem)
+    if not os.path.isdir(location.path):
+        raise FileNotFoundError(f"there is no data folder at {location.path}.")
+    return ddrop.find_trial_files(location.path)
+
+
 def tracking_regions_in_data(path) -> list[str]:
     """The tracking-region names in an experiment's DTrack export (the ROI
     sheet's ``Tracking`` rows), in natural order — the plate as recorded, for
@@ -995,6 +1010,20 @@ class Project:
                     else pd.DataFrame())
         return summary, facet, excluded, missing
 
+    def replicate_frames(self, suffix: str, names=None) -> pd.DataFrame | None:
+        """Every replicate's ``analysis/*<suffix>`` stacked, with an
+        ``Experiment`` first column; replicates without one are left out.
+        None when no replicate has it."""
+        frames = []
+        for name in names if names is not None else self.experiment_names:
+            path = self._summary_csv(name, suffix)
+            if path is None:
+                continue
+            frame = pd.read_csv(path)
+            frame.insert(0, "Experiment", name)
+            frames.append(frame)
+        return pd.concat(frames, ignore_index=True) if frames else None
+
     def build_combined_analysis(self) -> dict:
         """Write the Combined Analysis into ``<project>/analysis/`` and return
         ``{written: [...], missing: [...]}``. Raises when nothing is built."""
@@ -1021,6 +1050,10 @@ class Project:
         with open(path, "w", encoding="utf-8") as handle:
             handle.write(stats_text)
         written.append(path)
+        for suffix, table in self._appendix(summary)[1].items():
+            path = os.path.join(self.analysis_path, f"{self.name}{suffix}")
+            table.to_csv(path, index=False, na_rep="NA")
+            written.append(path)
         ## The AI narrative is a derivative of one Combined Analysis; a stale
         ## one must not sit beside fresh numbers (mirrors run_analysis).
         self.delete_ai_summary()
@@ -1386,7 +1419,17 @@ class Project:
                 lines.append(
                     f"{r['metric']:<20} {r['phase']:<14} {treat:<18} "
                     f"{r['mean']:>8.3f} {r['null']:>6g} {r['p']:>10.4g} {mixed:>10}")
+        lines += self._appendix(summary)[0]
         return "\n".join(lines) + "\n"
+
+    def _appendix(self, summary) -> tuple[list, dict]:
+        """The type's analyses beyond the per-metric tests (DDrop,
+        ADR-0023); a failure is reported in the text, never raised."""
+        try:
+            return self.experiment_type.project_analysis_appendix(self, summary)
+        except Exception as err:  # noqa: BLE001
+            return [f"Warning: could not run the {self.experiment_type.display_name} "
+                    f"analyses: {err}"], {}
 
     # ------------------------------------------------------------------
     # AI narrative (same contract as the per-experiment AI Summary)
@@ -1658,6 +1701,13 @@ class Project:
                         "a per-experiment random intercept. α = 0.05 on the "
                         "pooled test; no multiplicity correction. Full text "
                         "in the _Stats.txt output."))
+
+        try:
+            for block in self.experiment_type.project_report_sections(self, summary):
+                report.add(block)
+        except Exception:  # noqa: BLE001 — the rest of the report stands
+            import matplotlib.pyplot as _plt
+            _plt.close("all")
 
         from . import indifference
         from .report_figures import indifference_table

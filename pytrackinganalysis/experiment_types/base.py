@@ -309,6 +309,23 @@ class ExperimentType:
         leads with). Base/Custom: none — the generic report stands alone."""
         return []
 
+    def analysis_appendix(self, experiment) -> tuple[list, dict]:
+        """Analyses beyond the per-metric tests, for one experiment: lines
+        appended to ``_Stats.txt`` and ``{suffix: DataFrame}`` written beside
+        it in ``analysis/`` (ADR-0002: the type decides). Base: none."""
+        return [], {}
+
+    def project_analysis_appendix(self, project, summary) -> tuple[list, dict]:
+        """The same for a Project's Combined Analysis, over the pooled
+        *summary*: lines for its ``_Stats.txt`` and tables for its
+        ``analysis/``. Base: none."""
+        return [], {}
+
+    def project_report_sections(self, project, summary) -> list:
+        """Report blocks for a Project's Combined Analysis, after the
+        statistical comparisons. Base: none."""
+        return []
+
     def output_manifest(self) -> list[str]:
         """Filename suffixes (within ``analysis/``) this type is expected to
         produce. Declarative — used to verify a run produced what it should.

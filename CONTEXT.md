@@ -613,6 +613,21 @@ reads. A Trial in which the fly was first seen above 25% of the tube
 fly's average (ADR-0022).
 _Avoid_: tube (the tracking region), animal
 
+**Climbing Index**:
+A DDrop Fly's mean signed z-score over `AvgSpeed`, `Sec9_mm`,
+`TotalUpDist_mm` and `SecTo90` (negated), the z taken over every assigned fly
+in the analysis: above 0 climbs better than the average fly. Exploratory, a
+summary for reading the report, never an extra outcome (ADR-0023).
+_Avoid_: composite score, climbing score, primary metric
+
+**Design CSV**:
+A spreadsheet of the design, one row per tracking region (or, for a DDrop
+Experiment, per tube per Trial), that the Config Editor imports into its
+tables and exports as a template. The R code's `ExpDesign.csv` is one. The
+config stays the only design an analysis reads; nothing looks for the CSV at
+load (ADR-0024).
+_Avoid_: design file (ambiguous with the config), ExpDesign (R's name only)
+
 **Metric Tier**:
 Which of three roles a summary measure plays in a Tracking Type's
 statistics: **primary** (tested and headlined), **secondary** (tested,

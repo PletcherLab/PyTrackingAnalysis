@@ -560,6 +560,23 @@ own (`trial<N>-<region>`). A trial's entry may also set the tube's
 `experimental_factors` for that trial alone. A fly must keep one treatment, and
 sit in one tube per trial; anything else is a validation error.
 
+You need not write `trials:` by hand. For a DDrop tracker the Config Editor
+has a **Trials** tab after **Tracking regions**: one row per tube per trial
+file in the data folder, with the tube's **Fly** and, where a trial differs, its
+own treatment. **Same flies as the trial before** gives the selected trials'
+tubes the flies of the trial before them (numbering 1, 2, 3, ... where none
+were named), and problems (a fly with two treatments) are listed under the
+table as you go. To skip the clicking altogether, **Import design CSV…** (on
+either tab) reads the design from a spreadsheet: the R code's `ExpDesign.csv`
+(`Run, TrackingRegion, ObjectID, Treatment, Fly`) or one column per design
+factor (`Trial, TrackingRegion, Fly, Genotype`). Each tube takes the
+treatment it has in most trials; trials that differ keep their own. You
+confirm what it will do first, and nothing is saved until **Save**.
+**Export design CSV…** writes the current design in that form as a template.
+The same import fills **Tracking regions** for any experiment type from a file
+without the trial column. The analysis itself never reads the CSV
+(`docs/adr/0024`).
+
 Measured per tube per trial, from the frames DTrack tracked with High quality,
 height measured up from the bottom of the tube's ROI:
 
@@ -581,6 +598,25 @@ every tube of every trial. The statistics compare flies: `AvgSpeed` is the
 primary metric for now; `SecTo90`, `SecFirstSeen` and `PercResting` are
 tested as exploratory. A removed region (§9) removes its tube from every
 trial.
+
+After the metrics, `_Stats.txt` and the report carry the DDrop analyses, all
+exploratory (`docs/adr/0023`), for one recording and again for a Project's
+pooled flies:
+
+- **Latency to each height** as censored times: Kaplan–Meier curves per
+  treatment, a Cox model (each treatment against the first; hazard ratio > 1
+  passes the height sooner) with standard errors clustered by fly, and a
+  log-rank test. In a Project both are stratified by replicate.
+- **Reaching 90%**: a logistic GEE clustered by fly (odds ratio).
+- **Climbing Index**: each fly's mean signed z-score over `AvgSpeed`,
+  `Sec9_mm`, `TotalUpDist_mm` and `SecTo90` (negated), compared between
+  treatments. A summary to read the report by, not an extra outcome.
+- **How the measures hang together**: Spearman correlations and a PCA.
+- **Every measure, every pair of treatments**: Welch's t, Cohen's d and a
+  Benjamini–Hochberg q, all in `_DDrop_Effects.csv`.
+
+The Experiment's plots are `plot_ddrop_climbing`, `plot_ddrop_metrics`,
+`plot_ddrop_latency` and `plot_ddrop_structure`.
 
 The rest of §4.1 describes the fields a **Custom** experiment sets directly.
 

@@ -159,7 +159,7 @@ matplotlib (`plt.cm.get_cmap` removed ≥ 3.9).
 | Type | Auto-generated facet plots |
 |---|---|
 | `TRACKER`, `CENTROPHOBISMTRACKER` | `plot_totaldistance_facet` |
-| `DDROPTRACKER` | `plot_ddrop_climbing`, `plot_ddrop_metrics` (no phases; the QC trial traces are `plot_ddrop_trials`) |
+| `DDROPTRACKER` | `plot_ddrop_climbing`, `plot_ddrop_metrics`, `plot_ddrop_latency`, `plot_ddrop_structure` (no phases; the QC trial traces are `plot_ddrop_trials`; analyses in `ddrop_analysis.py`, ADR-0023) |
 | `TWOCHOICETRACKER` | `plot_pi_facet`, `plot_percentage_facet`, `plot_transitions_facet`, `plot_totaldistance_facet` |
 | `TWOCHOICECOUNTER` | `plot_pi_facet`, `plot_percentage_facet` |
 | `XCHOICETRACKER` | `plot_adjusted_x_position_facet`, `plot_totaldistance_facet` |
