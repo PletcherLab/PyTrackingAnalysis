@@ -14,6 +14,13 @@ Two files, one authority:
   root) is a *writer*: applying it stamps its rows into each experiment's
   sidecar and nothing reads it at analysis time, so a Project carries its own
   removals wherever it is copied.
+
+A DDrop Experiment's unit is the fly, which moves between tubes from trial to
+trial (ADR-0022), so its declaration names flies too: a ``removed_flies:``
+section beside ``removed_regions:`` in the same file, each fly with its
+reason, takes every trial of that fly out (ADR-0026). A file with flies always
+states ``removed_regions:`` as well, even empty, so a reader that knows only
+regions never reads the flies as one.
 """
 
 from __future__ import annotations
@@ -32,6 +39,9 @@ REMOVALS_FILENAME = "removed_regions.yaml"
 
 #: Top-level key inside that file.
 REMOVALS_KEY = "removed_regions"
+
+#: The DDrop flies the experimenter removed, ``{fly: reason}`` (ADR-0026).
+FLIES_KEY = "removed_flies"
 
 #: The Removal Sheet: same stem, spreadsheet suffixes, at a Batch or Project
 #: root. ``.csv`` wins when both are present.
@@ -94,20 +104,39 @@ def read_removals(experiment_dir) -> dict:
     must never be the thing that blocks an analysis run (ADR-0010). A region
     declared with no reason reads as :data:`DEFAULT_REASON`.
     """
-    path = removals_path(experiment_dir)
+    return _section(_load(experiment_dir), REMOVALS_KEY)
+
+
+def read_removed_flies(experiment_dir) -> dict:
+    """Declared fly removals for *experiment_dir* (a DDrop Experiment's) as
+    ``{fly: reason}``; ``{}`` as :func:`read_removals` for a file that cannot
+    be read."""
+    return _section(_load(experiment_dir), FLIES_KEY)
+
+
+def _load(experiment_dir):
     try:
-        with open(path, encoding="utf-8") as handle:
-            loaded = yaml.safe_load(handle)
+        with open(removals_path(experiment_dir), encoding="utf-8") as handle:
+            return yaml.safe_load(handle)
     except (OSError, yaml.YAMLError):
-        return {}
+        return None
+
+
+def _section(loaded, key) -> dict:
+    """One section of a loaded declaration as ``{name: reason}``. A file
+    without either key is a bare mapping of regions."""
     if not isinstance(loaded, dict):
         return {}
-    section = loaded.get(REMOVALS_KEY, loaded)
+    if key == REMOVALS_KEY:
+        section = loaded.get(REMOVALS_KEY, {k: v for k, v in loaded.items()
+                                            if k != FLIES_KEY})
+    else:
+        section = loaded.get(key)
     if not isinstance(section, dict):
         return {}
     out: dict[str, str] = {}
-    for region, reason in section.items():
-        name = str(region).strip()
+    for name, reason in section.items():
+        name = str(name).strip()
         if not name:
             continue
         text = "" if reason is None else str(reason).strip()
@@ -115,24 +144,30 @@ def read_removals(experiment_dir) -> dict:
     return out
 
 
-def write_removals(experiment_dir, removals: dict) -> str | None:
-    """Persist *removals* for *experiment_dir*; an empty mapping deletes the
-    file, so a sidecar never outlives the declarations it held (the rule
-    :meth:`Experiment.write_run_notes` already follows for run notes).
+def write_removals(experiment_dir, removals: dict, flies=None) -> str | None:
+    """Persist *removals* (regions) and *flies* for *experiment_dir*; with
+    nothing in either the file is deleted, so a sidecar never outlives the
+    declarations it held (the rule :meth:`Experiment.write_run_notes`
+    already follows for run notes). *flies* None keeps the flies the file
+    declares, so a window that edits regions never drops them.
 
     Returns the path written, or ``None`` when the file was removed.
     """
     path = removals_path(experiment_dir)
-    cleaned = {str(region).strip(): (str(reason).strip() or DEFAULT_REASON)
-               for region, reason in (removals or {}).items()
-               if str(region).strip()}
-    if not cleaned:
+    if flies is None:
+        flies = read_removed_flies(experiment_dir)
+    cleaned = normalized(removals)
+    cleaned_flies = normalized(flies)
+    if not cleaned and not cleaned_flies:
         try:
             os.remove(path)
         except FileNotFoundError:
             pass
         return None
-    body = yaml.safe_dump({REMOVALS_KEY: cleaned}, sort_keys=False,
+    payload = {REMOVALS_KEY: cleaned}
+    if cleaned_flies:
+        payload[FLIES_KEY] = cleaned_flies
+    body = yaml.safe_dump(payload, sort_keys=False,
                           default_flow_style=False, allow_unicode=True)
     atomic_write_text(path, lambda handle: handle.write(_SIDECAR_HEADER + body))
     return path
@@ -143,7 +178,8 @@ _SIDECAR_HEADER = (
     "# Every tracker in a listed region is excluded from figures, summary\n"
     "# measures, statistics and the summary CSVs, and is listed with this\n"
     "# reason in the report and _Excluded.csv. Free text; 'Undefined' when\n"
-    "# no reason was given.\n"
+    "# no reason was given. A DDrop Experiment's removed_flies: take every\n"
+    "# trial of a listed fly out the same way (ADR-0026).\n"
 )
 
 
@@ -201,18 +237,39 @@ def update_removals(experiment_dir, before, after) -> dict:
     refusal = edit_refusal(experiment_dir)
     if refusal:
         raise ValueError(refusal)
-    before, after = normalized(before), normalized(after)
     current = read_removals(experiment_dir)
-    merged = dict(current)
-    for region in [*before, *(name for name in after if name not in before)]:
-        if before.get(region) == after.get(region):
-            continue
-        if region in after:
-            merged[region] = after[region]
-        else:
-            merged.pop(region, None)
+    merged = _merged(current, before, after)
     if merged != current:
         write_removals(experiment_dir, merged)
+    return merged
+
+
+def update_removed_flies(experiment_dir, before, after) -> dict:
+    """:func:`update_removals` for a DDrop Experiment's removed flies: only
+    the flies the window changed are written, over the file as it is now,
+    and its removed regions are kept."""
+    refusal = edit_refusal(experiment_dir)
+    if refusal:
+        raise ValueError(refusal)
+    current = read_removed_flies(experiment_dir)
+    merged = _merged(current, before, after)
+    if merged != current:
+        write_removals(experiment_dir, read_removals(experiment_dir), merged)
+    return merged
+
+
+def _merged(current, before, after) -> dict:
+    """*current* with the names where *before* and *after* differ set as
+    *after* has them."""
+    before, after = normalized(before), normalized(after)
+    merged = dict(current)
+    for name in [*before, *(n for n in after if n not in before)]:
+        if before.get(name) == after.get(name):
+            continue
+        if name in after:
+            merged[name] = after[name]
+        else:
+            merged.pop(name, None)
     return merged
 
 
@@ -391,8 +448,11 @@ def is_readable_declaration(experiment_dir) -> bool:
         return True                          # empty file
     if not isinstance(loaded, dict):
         return False
-    section = loaded.get(REMOVALS_KEY, loaded)
-    return section is None or isinstance(section, dict)
+    section = loaded.get(REMOVALS_KEY, {k: v for k, v in loaded.items()
+                                        if k != FLIES_KEY})
+    flies = loaded.get(FLIES_KEY)
+    return (section is None or isinstance(section, dict)) \
+        and (flies is None or isinstance(flies, dict))
 
 
 def _canonical(path) -> str:

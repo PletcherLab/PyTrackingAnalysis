@@ -33,9 +33,13 @@ Select a tracker to update the plot tabs:
 
 ## Removed regions
 
-Under the trackers table, one row per tracking region of the replicate's config (for a DDrop Experiment, whose config names no tracking regions, one per tube the recording has), with the number of flies the recording has in it (`no data` for an empty well). Tick a region to leave every fly in it out of the analysis and say why; **Save removed regions** writes `removed_regions.yaml` in the replicate's folder and re-filters the loaded experiment. Selecting a tracker selects its region. Closing or reloading with unsaved ticks asks first.
+Under the trackers table, one row per tracking region of the replicate's config, with the number of flies the recording has in it (`no data` for an empty well). Tick a region to leave every fly in it out of the analysis and say why; **Save removed regions** writes `removed_regions.yaml` in the replicate's folder and re-filters the loaded experiment. Selecting a tracker selects its region. Closing or reloading with unsaved ticks asks first.
 
 The trackers table keeps showing a removed fly: QC describes the recording, not the analysis population. Saved results change once the replicate is analyzed again. See **Removed regions**.
+
+## Removed flies (DDrop)
+
+A DDrop fly changes tube from trial to trial, so for a DDrop Experiment the card is **Removed flies** instead: one row per fly, with its treatment and the tube it was in in each trial. Select a fly to see its climbs in the **Fly — climbs** tab, one line per trial. Tick it, say why, and press **Save removed flies**: every trial of the fly leaves the analysis. Selecting a tracker selects its fly. See **DDrop trials and flies**.
 
 ## Export
 

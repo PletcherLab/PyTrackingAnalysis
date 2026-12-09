@@ -4,7 +4,7 @@ The Hub is the main day-to-day surface. It is Project-first: open a Project, man
 
 ## Layout
 
-Across the top is a live tile ribbon: **Batch**, **Project**, and **Experiment**, one per level of the hierarchy. Batch and Project work on containers; Experiment is the loaded replicate. Click **Experiment** to expand a row of five sub-tiles beneath it — **Analyze**, **QC**, **Plots**, **Scripts**, and **AI**, the tools that act on the loaded experiment — and click it again to fold them away (choosing Batch or Project, or clicking into the output, folds them away too). Container tiles show status; sub-tiles show just their name (hover for their status). Click Batch, Project, or a sub-tile to open its anchored panel under the ribbon. One panel opens at a time; Esc or clicking elsewhere closes it. Running tasks keep the panel in place while the output streams below.
+Across the top is a live tile ribbon: **Batch**, **Project**, and **Experiment**, one per level of the hierarchy. Batch and Project work on containers; Experiment is the loaded replicate. Click **Experiment** to expand a row of five sub-tiles beneath it — **QC**, **Analyze**, **Plots**, **Scripts**, and **AI**, the tools that act on the loaded experiment — and click it again to fold them away (choosing Batch or Project, or clicking into the output, folds them away too). Container tiles show status; sub-tiles show just their name (hover for their status). Click Batch, Project, or a sub-tile to open its anchored panel under the ribbon. One panel opens at a time; Esc or clicking elsewhere closes it. Running tasks keep the panel in place while the output streams below.
 
 Dimmed tiles still open. Their panels usually contain the next control you need, such as the Project browser or the reminder to load a replicate. The Experiment tile is the exception: with nothing loaded it has nothing to expand, so it stays dimmed and inert until you double-click a replicate.
 
@@ -47,8 +47,8 @@ For a custom sequence, use **Edit scripts...** and make a Project Script. Script
 
 After a replicate is loaded:
 
-- **Analyze** runs the loaded experiment's analysis, report build, summary export, or pairwise comparisons. Run Analysis and Create PDF Report ask for optional run notes. When the report finishes, it opens as a formatted tab in the output panel beside the PDF; making it again replaces the tab. The **Outputs** help topic lists every file these write and where it lands; **QC Viewer** covers the per-tracker quality table.
 - **QC** opens the QC Viewer on the loaded experiment at any time, whether or not it has been analyzed (**Open QC Viewer**), and runs the quality checks again (**Run QC**), which rewrites its `qc/` folder. The tile's tooltip says how many QC plots that folder holds.
+- **Analyze** runs the loaded experiment's analysis, report build, summary export, or pairwise comparisons. For a DDrop Experiment it also has a box for every measure, **Tested between treatments**; see **DDrop trials and flies**. Run Analysis and Create PDF Report ask for optional run notes. When the report finishes, it opens as a formatted tab in the output panel beside the PDF; making it again replaces the tab. The **Outputs** help topic lists every file these write and where it lands; **QC Viewer** covers the per-tracker quality table.
 - **Plots** shows only plots valid for the loaded tracking type. Each plot opens as a static PNG tab in the output area.
 - **Scripts** runs experiment scripts from the loaded replicate's `scripts:` block.
 - **AI** creates an optional AI Summary for the loaded experiment, when an AI provider key is available.

@@ -1,5 +1,7 @@
 # One replicate's removed regions are ticked in the Config Editor and the QC Viewer
 
+**Amended 2026-12-08 (ADR-0026):** for a DDrop Experiment the QC Viewer's card is **Removed flies**, one row per fly, declared under `removed_flies:` in the same file.
+
 Amends ADR-0010, whose "two entry surfaces" (the Hub's removals window and the
 Removal Sheet) both work a Project or a Batch at a time. Changes nothing about
 where a removal is stored or what it does.

@@ -1,5 +1,7 @@
 # DDrop analyses: latencies are censored times clustered by fly
 
+**Amended 2026-12-08 (ADR-0027):** the tested metrics are no longer fixed here. A DDrop Experiment tests the measures its config ticks (`tested_measures`), by default the five focal ones (`AvgSpeed` primary, `TotalUpDist_mm`, the last checkpoint's climb, `SecFirstSeen`, `SecTo90`); `PercResting` is no longer tested by default.
+
 Builds on ADR-0022. Adds analyses to a DDrop experiment's Stats and report,
 and to its Project's. Changes no measure, no Metric Tier, and nothing the
 pooled Welch/Tukey and mixed-model comparisons do.

@@ -41,4 +41,14 @@ Before anything changes you see what the file will do: the trials, the flies by 
 
 Measured per tube per trial: when the fly was first seen, the seconds until it first passed 25, 50, 75 and 90% of the tube, its climb by each checkpoint, and its speed and resting. A height never reached counts as the whole observation. A fly first seen above 25% of the tube was not knocked down, so its latencies are left out.
 
-`AvgSpeed` is the primary metric for now. The report adds the latency to each height (Cox model and log-rank test, clustered by fly), reaching the top, a Climbing Index, how the measures correlate, and every measure compared between every pair of treatments.
+The report adds the latency to each height (Cox model and log-rank test, clustered by fly), reaching the top, a Climbing Index, how the measures correlate, and every measure compared between every pair of treatments.
+
+## The measures tested
+
+With a DDrop Experiment loaded, the Hub's **Analyze** panel shows **Tested between treatments**: a box for every measure, one row per aspect of the climb (Speed, Distance, Climb by, Latency, Reached, Activity), with short labels; hover a box for its column name and what it measures. **Choose All** and **Choose None**, beside the heading, tick or untick every box at once. A ticked measure is compared between treatments in `_Stats.txt` and the report, and plotted fly by fly in **Key measures, per fly**. Five are ticked to begin with: mean speed (`AvgSpeed`), distance climbed (`TotalUpDist_mm`), the climb by the end of the observation (`Sec15_mm`), when the fly was first seen (`SecFirstSeen`) and the seconds to 90% of the tube (`SecTo90`). `AvgSpeed` is the primary measure; the others ticked are exploratory.
+
+A tick is saved at once, as `tested_measures:` in `global:`. In a Project with a design it is saved in the design and in every replicate, so the Project report tests the same measures; otherwise in the experiment's own `tracking_config.yaml`. Run Analysis (or Update report) to test them.
+
+## Removing flies
+
+A fly changes tube from trial to trial, so it is the fly you remove, not a tube. Open the **QC** tile's **QC Viewer**: its **Removed flies** card lists every fly with its treatment and the tube it was in in each trial (`T0 in 2, 8, 14`). Select a fly to see its climbs, one line per trial, with the 25, 50, 75 and 90% heights dashed. Tick **Remove**, type why under **Reason**, and press **Save removed flies**. Every trial of that fly leaves the analysis. The flies are saved in the replicate's `removed_regions.yaml`, under `removed_flies:`. Removing a region (the Hub's **Removed regions…**) still takes its tube out of every trial.

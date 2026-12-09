@@ -82,7 +82,7 @@ _TRACKING_TYPE_PLOTS = {
 # Maps TrackingType to the metrics used in run_pairwise_comparisons_facet
 _TRACKING_TYPE_METRICS = {
     Parameters.TrackingType.TRACKER:                   ['TotalDistancePerMin'],
-    Parameters.TrackingType.DDROPTRACKER:              ddrop.PRIMARY_METRICS,   # tiers in metric_tiers
+    Parameters.TrackingType.DDROPTRACKER:              ddrop.PRIMARY_METRICS,   # the ticked measures: metric_tiers
     Parameters.TrackingType.CENTROPHOBISMTRACKER:      ['TotalDistancePerMin'],
     Parameters.TrackingType.TWOCHOICETRACKER:          ['FinalPI', 'FinalPercentage', 'TotalDistancePerMin'],
     Parameters.TrackingType.TWOCHOICECOUNTER:          ['FinalPI', 'FinalPercentage'],
@@ -96,7 +96,8 @@ _TRACKING_TYPE_METRICS = {
     Parameters.TrackingType.COUNTER:                   [],
 }
 
-def metric_tiers(tracking_type, interaction_distances=()) -> tuple[list, list]:
+def metric_tiers(tracking_type, interaction_distances=(),
+                 tested=None) -> tuple[list, list]:
     """``(primary, secondary)`` metrics compared between treatments (Metric
     Tier, ADR-0016). Everything else in a summary is descriptive — written to
     the CSVs, never tested.
@@ -108,6 +109,10 @@ def metric_tiers(tracking_type, interaction_distances=()) -> tuple[list, list]:
     distances — read directly, they used to send the Project to a
     ``FinalPI`` fallback that a pairwise summary never has, so no pairwise
     Project was ever tested.
+
+    A DDrop Experiment tests the measures its config ticks, *tested*
+    (``tested_measures``, :func:`ddrop.tested_measures`): AvgSpeed primary
+    when ticked, the rest secondary. None means the default ticks.
     """
     T = Parameters.TrackingType
     interacting = [f"PercentInteracting_{d}" for d in interaction_distances]
@@ -123,14 +128,16 @@ def metric_tiers(tracking_type, interaction_distances=()) -> tuple[list, list]:
     if tracking_type == T.PAIRWISEINTERACTIONCOUNTER:
         return interacting, []
     if tracking_type == T.DDROPTRACKER:
-        ## Per fly, its trials averaged (ADR-0022).
-        return list(ddrop.PRIMARY_METRICS), list(ddrop.SECONDARY_METRICS)
+        ## Per fly, its trials averaged (ADR-0022); the measures ticked in
+        ## the Hub's Analyze panel (Scott, 2026-12-08).
+        return ddrop.tiers(ddrop.default_tested() if tested is None else tested)
     return list(_TRACKING_TYPE_METRICS.get(tracking_type) or []), []
 
 
-def stats_metrics(tracking_type, interaction_distances=()) -> list:
+def stats_metrics(tracking_type, interaction_distances=(), tested=None) -> list:
     """Every tested metric for *tracking_type*, primary tier first."""
-    primary, secondary = metric_tiers(tracking_type, interaction_distances)
+    primary, secondary = metric_tiers(tracking_type, interaction_distances,
+                                      tested)
     return primary + secondary
 
 
@@ -397,6 +404,13 @@ class Experiment:
         """The experimenter's declared Removed Regions, ``{region: reason}``."""
         return removals.read_removals(self.project_directory)
 
+    def read_removed_flies(self) -> dict:
+        """The experimenter's declared removed flies, ``{fly: reason}`` — a
+        DDrop Experiment's (ADR-0026); any other type has none."""
+        if not Arena.summarizes_flies(self.parameters):
+            return {}
+        return removals.read_removed_flies(self.project_directory)
+
     def write_removed_regions(self, declared: dict) -> str | None:
         """Persist the declaration and re-apply exclusions immediately.
 
@@ -434,7 +448,7 @@ class Experiment:
             if n_policy:
                 parts.append(f"{n_policy} {removals.policy_cause(attrs)}")
             detail = f": {', '.join(parts)}" if parts else ""
-            lines.append(f"Excluded {len(excluded)} fly(ies){detail}.")
+            lines.append(f"Excluded {self._excluded_count(excluded)}{detail}.")
         for region in (excluded.attrs.get('unmatched_regions', [])
                        if excluded is not None else []):
             ## Loud, never fatal (ADR-0010): a stale note must not kill an
@@ -443,6 +457,10 @@ class Experiment:
             lines.append(f"Warning: removed region {region} matches no tracker "
                          f"in this experiment (declared in "
                          f"{removals.REMOVALS_FILENAME}).")
+        for fly in (excluded.attrs.get('unmatched_flies', [])
+                    if excluded is not None else []):
+            lines.append(f"Warning: removed fly {fly} is in no trial of this "
+                         f"experiment (declared in {removals.REMOVALS_FILENAME}).")
         return lines
 
     def exclusion_summary(self) -> str:
@@ -472,8 +490,16 @@ class Experiment:
             parts.append(f"{n_removed} removed by the experimenter")
         if n_policy:
             parts.append(f"{n_policy} {removals.policy_cause(attrs)}")
-        return (f"{len(excluded)} fly(ies) — {'; '.join(parts)} "
+        return (f"{self._excluded_count(excluded)} — {'; '.join(parts)} "
                 f"(see _Excluded.csv)")
+
+    def _excluded_count(self, excluded) -> str:
+        """How many were excluded: flies, or for DDrop, whose rows are one
+        fly in one trial, the flies and their tube-trials (ADR-0026)."""
+        if Arena.summarizes_flies(self.parameters) and 'Fly' in excluded.columns:
+            flies = excluded['Fly'].dropna().astype(str).nunique()
+            return f"{flies} fly(ies) in {len(excluded)} tube-trial(s)"
+        return f"{len(excluded)} fly(ies)"
 
     def _build_exclusions(self):
         """Merge the type's exclusions with the declared Removed Regions.
@@ -486,7 +512,8 @@ class Experiment:
 
         type_frame = self.experiment_type.compute_exclusions(self)
         declared = self.read_removed_regions()
-        if type_frame is None and not declared:
+        removed_flies = self.read_removed_flies()
+        if type_frame is None and not declared and not removed_flies:
             return None
 
         if type_frame is not None:
@@ -495,6 +522,10 @@ class Experiment:
             ## Custom Experiments have no transition criterion, so no column
             ## for one — the file is narrower, never falsely empty.
             columns = ['Name', 'TrackingRegion', 'Treatment']
+        ## A DDrop row is one fly in one trial: say which (ADR-0026).
+        ddrop_unit = Arena.summarizes_flies(self.parameters)
+        if ddrop_unit:
+            columns += [c for c in ('Fly', 'Trial') if c not in columns]
         rows = []
         by_name = {}
         if type_frame is not None:
@@ -511,10 +542,24 @@ class Experiment:
         expanded = removals.expand_regions(declared, self.arena.trackers.keys())
         transitions = self._primary_transitions(columns, type_frame)
         n_removed = 0
-        for region, names in expanded.items():
-            reason = f"{removals.REMOVAL_PREFIX}: {declared[region]}"
+        ## Every trial of a removed fly, whichever tube it was in (ADR-0026).
+        by_fly: dict[str, list] = {str(fly): [] for fly in removed_flies}
+        for name, tracker in self.arena.trackers.items():
+            fly = str(getattr(tracker, 'fly', ''))
+            if fly in by_fly:
+                by_fly[fly].append(name)
+        removal_groups = [(region, names, declared[region])
+                          for region, names in expanded.items()]
+        removal_groups += [(None, names, removed_flies[fly])
+                           for fly, names in by_fly.items()]
+        removed_names: set = set()
+        for region, names, why in removal_groups:
+            reason = f"{removals.REMOVAL_PREFIX}: {why}"
             for name in names:
-                n_removed += 1
+                ## A fly removed and its tube removed too is one removal.
+                if name not in removed_names:
+                    n_removed += 1
+                    removed_names.add(name)
                 record = by_name.get(name)
                 if record is not None:
                     ## Both criteria fired: one row, both causes, the
@@ -523,8 +568,13 @@ class Experiment:
                     continue
                 record = {c: None for c in columns}
                 record['Name'] = name
-                record['TrackingRegion'] = region
+                tracker = self.arena.trackers.get(name)
+                record['TrackingRegion'] = region if region is not None \
+                    else getattr(tracker, 'tracking_region_id', None)
                 record['Treatment'] = self._tracker_treatment(name)
+                if ddrop_unit:
+                    record['Fly'] = getattr(tracker, 'fly', None)
+                    record['Trial'] = getattr(tracker, 'trial', None)
                 if 'Transitions' in columns:
                     record['Transitions'] = transitions.get(name)
                 record['Reason'] = reason
@@ -535,8 +585,11 @@ class Experiment:
         if type_frame is not None:
             frame.attrs.update(dict(type_frame.attrs))
         frame.attrs['removed_regions'] = dict(declared)
+        frame.attrs['removed_flies'] = dict(removed_flies)
         frame.attrs['unmatched_regions'] = [region for region, names
                                             in expanded.items() if not names]
+        frame.attrs['unmatched_flies'] = [fly for fly, names in by_fly.items()
+                                          if not names]
         frame.attrs['n_removed'] = n_removed
         frame.attrs['n_policy'] = len(frame) - n_removed
         if not frame.attrs.get('policy_label'):
@@ -683,13 +736,17 @@ class Experiment:
         overrides.update({k: v for k, v in global_cfg.items() if k in _PARAMETER_KEYS})
         if overrides:
             p.set(**overrides)
+        ## The measures a DDrop Experiment tests, as the config states them
+        ## (None: the focal measures).
+        p.tested_measures = global_cfg.get(ddrop.TESTED_KEY)
 
         return p
 
     def _stats_metrics(self) -> list:
         """Return the metrics appropriate for pairwise comparison for this tracking type."""
         return stats_metrics(self.parameters.get_tracking_type(),
-                             self.parameters.interaction_distance_mm)
+                             self.parameters.interaction_distance_mm,
+                             ddrop.parameters_tested(self.parameters))
 
     def _resolve_cutoffs(self, cutoffs):
         """Return cutoffs to use, preferring the explicit argument over ``self.facet_cutoffs``.
@@ -1369,7 +1426,8 @@ class Experiment:
             ## Tiers are labelled only where a type has a secondary tier, so a
             ## single-tier type's Stats.txt reads exactly as it always has.
             primary, secondary = metric_tiers(tracking_type,
-                                              self.parameters.interaction_distance_mm)
+                                              self.parameters.interaction_distance_mm,
+                                              ddrop.parameters_tested(self.parameters))
             tier_of = ({m: 'primary' for m in primary}
                        | {m: 'secondary - exploratory' for m in secondary}) \
                 if secondary else {}
@@ -1377,7 +1435,12 @@ class Experiment:
                 ## Never write a zero-byte Stats.txt: a reader cannot tell an
                 ## empty file from a crashed run, and run_analysis reports
                 ## success either way.
-                if tracking_type in _TRACKING_TYPE_METRICS:
+                if tracking_type == Parameters.TrackingType.DDROPTRACKER:
+                    ## The experimenter unticked every measure (ADR-0027).
+                    print("No measures are ticked to test between treatments "
+                          f"({ddrop.TESTED_KEY} is empty); tick them in the Hub's "
+                          "Analyze panel.")
+                elif tracking_type in _TRACKING_TYPE_METRICS:
                     print(f"No statistical comparisons are defined for tracking type "
                           f"{tracking_type.name}: its summary carries no outcome metric.")
                 else:

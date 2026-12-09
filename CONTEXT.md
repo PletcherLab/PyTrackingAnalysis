@@ -271,7 +271,7 @@ top — three wide **container tiles** (Batch · Project · Experiment, one per
 level of the hierarchy; each shows only live status, with a **status
 readout** filling the strip to their right: the loaded project and
 experiment in words) and, when the Experiment tile is expanded, a
-**sub-strip** of five **sub-tiles** beneath it (Analyze · QC · Plots ·
+**sub-strip** of five **sub-tiles** beneath it (QC · Analyze · Plots ·
 Scripts · AI — the tools that act on the loaded experiment; ADR-0012) — and a
 full-width output/plots area below. All controls live in a tile's
 **anchored panel** under the ribbon's last row (one open at a time; a
@@ -614,6 +614,23 @@ reads. A Trial in which the fly was first seen above 25% of the tube
 (**Started High**) was not a knock-down: its latencies are left out of the
 fly's average (ADR-0022).
 _Avoid_: tube (the tracking region), animal
+
+**Removed Fly**:
+A DDrop Fly the experimenter declares out of the analysis, with a reason: the
+DDrop counterpart of a Removed Region, because a fly changes tube between
+Trials. Ticked in the QC Viewer's **Removed flies** card and declared under
+`removed_flies:` in the same `removed_regions.yaml`; every Trial of the fly
+leaves the analysis, whichever tube it was in (ADR-0026).
+_Avoid_: removed tube, dead fly
+
+**Tested Measures**:
+The DDrop measures compared between treatments and plotted fly by fly,
+ticked in the Hub's Analyze panel and saved as `global.tested_measures`
+(with a design, in the design and every replicate). Absent, the five focal
+measures: `AvgSpeed` (primary), `TotalUpDist_mm`, the climb at the last
+checkpoint, `SecFirstSeen`, `SecTo90`. Every other ticked measure is
+secondary in the Metric Tier (ADR-0027).
+_Avoid_: key metrics, outcome list
 
 **Climbing Index**:
 A DDrop Fly's mean signed z-score over `AvgSpeed`, `Sec9_mm`,

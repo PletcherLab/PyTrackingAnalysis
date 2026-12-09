@@ -368,6 +368,14 @@ class TilePanel(QFrame):
         outer.addWidget(self._scroll)
         self.hide()
 
+    def set_panel_width(self, width: int) -> None:
+        """The width the panel opens at from now on (a panel whose content
+        depends on what is loaded, like the Analyze panel's DDrop measures)."""
+        self._panel_width = int(width)
+
+    def panel_width(self) -> int:
+        return self._panel_width
+
     def restyle(self) -> None:
         chrome = chrome_colors()
         self.setStyleSheet(

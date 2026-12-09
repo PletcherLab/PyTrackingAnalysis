@@ -15,6 +15,8 @@ Trial 4 lasts only 10 s, so its later checkpoints are NA.
 
 from __future__ import annotations
 
+import re
+
 from pathlib import Path
 
 import numpy as np
@@ -466,6 +468,62 @@ def test_a_removed_tube_takes_all_its_trials(tmp_path):
     assert "A" in flies
 
 
+def test_a_removed_fly_takes_every_trial_it_was_in(tmp_path):
+    """The fly is the unit (ADR-0026): removing it takes it out of every
+    trial, whichever tube it was in, and nothing else."""
+    root = write_ddrop_recording(tmp_path, _REPEATED)
+    (root / "removed_regions.yaml").write_text(
+        "removed_regions: {}\nremoved_flies:\n  A: died\n  Z: typo\n",
+        encoding="utf-8")
+    exp = ExperimentMod.Experiment(str(root))
+    flies = set(exp.arena.summarize()["Fly"])
+    assert "A" not in flies and {"B", "trial4-T_0"} <= flies
+    excluded = exp.excluded_flies
+    assert sorted(excluded["Trial"]) == [1, 2] and set(excluded["Fly"]) == {"A"}
+    assert set(excluded["Reason"]) == {"Removed: died"}
+    notes = exp.exclusion_notes()
+    assert "Excluded 1 fly(ies) in 2 tube-trial(s): 2 removed by the experimenter." in notes
+    assert any("removed fly Z is in no trial" in line for line in notes)
+
+
+def test_regions_written_elsewhere_keep_the_removed_flies(tmp_path):
+    from pytrackinganalysis import removals
+
+    removals.write_removals(tmp_path, {}, {"A": "died"})
+    text = (tmp_path / "removed_regions.yaml").read_text()
+    ## A reader that knows only regions finds an empty removed_regions:.
+    assert "removed_regions: {}" in text
+    assert removals.read_removals(tmp_path) == {}
+    removals.update_removals(tmp_path, {}, {"T_1": "escaped"})
+    assert removals.read_removed_flies(tmp_path) == {"A": "died"}
+    assert removals.read_removals(tmp_path) == {"T_1": "escaped"}
+    removals.update_removed_flies(tmp_path, {"A": "died"}, {})
+    assert removals.read_removals(tmp_path) == {"T_1": "escaped"}
+    removals.update_removals(tmp_path, {"T_1": "escaped"}, {})
+    assert not (tmp_path / "removed_regions.yaml").exists()
+    ## A file naming only flies is not read as a region called removed_flies.
+    (tmp_path / "removed_regions.yaml").write_text("removed_flies:\n  A: x\n")
+    assert removals.read_removals(tmp_path) == {}
+    assert removals.is_readable_declaration(tmp_path)
+
+
+def test_a_fly_removed_after_the_analysis_needs_a_rerun(tmp_path):
+    import matplotlib
+    matplotlib.use("Agg")
+    from pytrackinganalysis import project as prj
+    from pytrackinganalysis import removals
+
+    prj.create_project_file(str(tmp_path), "Drops")
+    write_ddrop_recording(tmp_path / "Run1", _REPEATED)
+    removals.write_removals(tmp_path / "Run1", {}, {"A": "died"})
+    project = prj.Project(str(tmp_path))
+    assert project.run_all(make_reports=False, log=lambda *_a: None) == []
+    status = project.experiment_status("Run1")
+    assert status["declared"] == 1 and not status["stale"]
+    removals.update_removed_flies(tmp_path / "Run1", {}, {"B": "escaped"})
+    assert prj.Project(str(tmp_path)).experiment_status("Run1")["stale"]
+
+
 def test_run_analysis_writes_the_manifest(tmp_path, monkeypatch):
     import matplotlib
     matplotlib.use("Agg")
@@ -522,12 +580,120 @@ def test_a_project_pools_the_replicates_trials(tmp_path):
     assert "Sec15_mm: climb by 15 s (mm)" in figure.caption
 
 
-def test_the_reports_plot_the_five_key_measures():
-    columns = ddrop.climb_columns() + ["AvgSpeed", "PercResting", "Treatment"]
-    assert ddrop.report_metrics(columns) == [
-        "SecFirstSeen", "AvgSpeed", "TotalUpDist_mm", "SecTo90", "Sec15_mm"]
+def test_the_five_focal_measures_are_tested_by_default():
+    """Ticked in the Hub's Analyze panel; absent, the five focal measures
+    (Scott, 2026-12-08), in reading order, AvgSpeed the primary one."""
+    assert ddrop.default_tested() == [
+        "AvgSpeed", "TotalUpDist_mm", "Sec15_mm", "SecFirstSeen", "SecTo90"]
     ## The climb by the end of the observation, whatever its length.
-    assert ddrop.report_metrics(ddrop.climb_columns(2, 10))[-1] == "Sec10_mm"
+    assert "Sec10_mm" in ddrop.default_tested(2, 10)
+    assert ddrop.config_tested({}) == ddrop.default_tested()
+    assert ddrop.config_tested({"tested_measures": ["SecTo50", "AvgSpeed"]}) \
+        == ["AvgSpeed", "SecTo50"]
+    assert ddrop.config_tested({"tested_measures": []}) == []
+    assert ddrop.tiers(["SecTo50", "AvgSpeed"]) == (["AvgSpeed"], ["SecTo50"])
+    primary, secondary = ExperimentMod.metric_tiers(
+        TrackingType.DDROPTRACKER, tested=["PercResting"])
+    assert (primary, secondary) == ([], ["PercResting"])
+
+
+def test_every_measure_can_be_ticked_under_a_short_label():
+    from pytrackinganalysis import ddrop_analysis
+
+    names = ddrop.measure_names()
+    frame = pd.DataFrame(columns=names + ["Treatment", "Fly", "ObsSeconds"])
+    assert names == ddrop_analysis.measures(frame)      # one reading order
+    assert len(names) == 23
+    labels = {name: ddrop.short_label(name) for name in names}
+    assert labels["Sec15_mm"] == "15 s" and labels["SecTo90"] == "90%"
+    assert labels["TotalUpDist_mm"] == "Up" and labels["AvgSpeed"] == "Mean"
+    assert max(len(label) for label in labels.values()) <= 8
+    assert all(ddrop.metric_label(name) != name for name in names)
+    groups = dict(ddrop.measure_groups(2, 6))
+    assert groups["Climb by"] == ["Sec2_mm", "Sec4_mm", "Sec6_mm"]
+
+
+def test_tested_measures_are_checked_against_the_summary():
+    config = _config(_design(), tested_measures=["AvgSpeed", "Sec30_mm"])
+    assert config_validation.validate_config(config) == []
+    assert ("tested_measures names Sec30_mm, which a DDrop summary with these "
+            "settings does not have, so it is not tested."
+            in config_validation.config_warnings(config))
+    valence = {"global": {"experiment_type": "Valence", "tested_measures": ["X"]}}
+    assert any("used only by a DDrop Experiment" in w
+               for w in config_validation.config_warnings(valence))
+
+
+def test_a_recording_tests_and_plots_what_its_config_ticks(tmp_path):
+    import matplotlib
+    matplotlib.use("Agg")
+    from pytrackinganalysis import report_figures
+
+    root = write_ddrop_recording(tmp_path / "Run1", _REPEATED,
+                                 {"tested_measures": ["SecTo50", "AvgSpeed"]})
+    exp = ExperimentMod.Experiment(str(root))
+    assert exp._stats_metrics() == ["AvgSpeed", "SecTo50"]
+    stats = exp.stats(save=False)
+    assert "Metric: SecTo50  [secondary - exploratory]" in stats
+    assert "Metric: SecTo90" not in stats
+    figure = next(b for b in report_figures.build_ddrop_sections(exp)
+                  if getattr(b, "title", "") == "Key measures, per fly")
+    assert "SecTo50: seconds to 50% of the tube" in figure.caption
+    assert "SecTo90" not in figure.caption
+
+
+def test_ticks_are_saved_in_a_standalone_recordings_config(tmp_path):
+    from pytrackinganalysis import project as prj
+
+    root = write_ddrop_recording(tmp_path / "Run1", _REPEATED)
+    config_file = root / "tracking_config.yaml"
+    assert prj.save_tested_measures(root, ["SecTo50", "AvgSpeed"]) == [str(config_file)]
+    saved = yaml.safe_load(config_file.read_text())["global"]
+    assert saved["tested_measures"] == ["AvgSpeed", "SecTo50"]
+    assert prj.save_tested_measures(root, ["AvgSpeed", "SecTo50"]) == []
+    ## The default ticks again: the key goes.
+    assert prj.save_tested_measures(root, None) == [str(config_file)]
+    assert "tested_measures" not in yaml.safe_load(config_file.read_text())["global"]
+
+
+def test_ticks_in_a_project_go_to_the_design_and_every_replicate(tmp_path):
+    import matplotlib
+    matplotlib.use("Agg")
+    from pytrackinganalysis import project as prj
+
+    prj.create_project_file(str(tmp_path), "Drops", design={"global": {
+        "experiment_type": "DDrop"}})
+    for name in ("Run1", "Run2"):
+        write_ddrop_recording(tmp_path / name, _REPEATED)
+    changed = prj.save_tested_measures(tmp_path / "Run1", ["SecTo50", "AvgSpeed"])
+    assert sorted(Path(c).name for c in changed) == \
+        ["project.yaml", "tracking_config.yaml", "tracking_config.yaml"]
+    project = prj.Project(str(tmp_path))
+    assert project.tested_measures() == ["AvgSpeed", "SecTo50"]
+    assert project._metrics(["AvgSpeed", "SecTo50", "SecTo90"]) == ["AvgSpeed", "SecTo50"]
+
+    ## A replicate edited by hand to differ is named, with the way out.
+    run2 = tmp_path / "Run2" / "tracking_config.yaml"
+    config = yaml.safe_load(run2.read_text())
+    config["global"]["tested_measures"] = ["AvgSpeed"]
+    run2.write_text(yaml.safe_dump(config, sort_keys=False))
+    with pytest.raises(ValueError, match=re.escape(
+            "Run2: tested_measures are ['AvgSpeed'] but the project design "
+            "tests ['AvgSpeed', 'SecTo50']")):
+        prj.Project(str(tmp_path))
+
+    ## Back to the default: gone from every file, and the Project loads.
+    prj.save_tested_measures(tmp_path / "Run1", None)
+    assert prj.Project(str(tmp_path)).tested_measures() == ddrop.default_tested()
+
+
+def test_a_design_stating_the_default_matches_a_replicate_without_the_key(tmp_path):
+    from pytrackinganalysis import project as prj
+
+    prj.create_project_file(str(tmp_path), "Drops", design={"global": {
+        "experiment_type": "DDrop", "tested_measures": ddrop.default_tested()}})
+    write_ddrop_recording(tmp_path / "Run1", _REPEATED)
+    assert prj.Project(str(tmp_path)).tested_measures() == ddrop.default_tested()
 
 
 def test_the_recording_report_plots_them_too(drop):
@@ -561,3 +727,22 @@ def test_a_project_design_stating_unused_thresholds_still_loads(tmp_path):
     assert project.experiment_names == ["Run1"]
     assert any("min_transitions and min_movement in project.yaml's design are "
                "not used by a DDrop Experiment" in w for w in project.warnings)
+
+
+def test_a_recording_with_nothing_ticked_says_so(tmp_path):
+    import matplotlib
+    matplotlib.use("Agg")
+    from pytrackinganalysis import project as prj
+
+    root = write_ddrop_recording(tmp_path / "Run1", _REPEATED,
+                                 {"tested_measures": []})
+    stats = ExperimentMod.Experiment(str(root)).stats(save=False)
+    assert "No measures are ticked to test between treatments" in stats
+    ## The rest of the analyses still run.
+    assert "DDrop analyses (exploratory" in stats
+
+    prj.create_project_file(str(tmp_path), "Drops")
+    project = prj.Project(str(tmp_path))
+    assert project.tested_measures() == []
+    assert project.run_all(make_reports=True, log=lambda *_a: None) == []
+    assert project.build_combined_analysis()["written"]

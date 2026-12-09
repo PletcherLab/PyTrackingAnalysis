@@ -516,7 +516,8 @@ def build_ddrop_sections(experiment) -> list:
         return blocks
     return blocks + ddrop_analysis_blocks(
         flies, trials, float(experiment.parameters.observation_seconds),
-        arena.experiment_name)
+        arena.experiment_name,
+        measures=ddrop.parameters_tested(experiment.parameters))
 
 
 def _fmt_p(value) -> str:
@@ -524,11 +525,12 @@ def _fmt_p(value) -> str:
 
 
 def ddrop_analysis_blocks(flies, trials, observation, title,
-                          max_effects: int = 15) -> list:
+                          max_effects: int = 15, measures=None) -> list:
     """The DDrop analyses (ADR-0023) as report blocks, for one recording or
     a Project's pooled flies: latency curves and their tests, reaching the
     top, the measures' structure and Climbing Index, and the effect table.
-    A block that cannot be built is skipped."""
+    A block that cannot be built is skipped. *measures* are the ones the
+    key-measures figure plots, the tested ones; None means the default."""
     from . import ddrop_analysis as da
 
     from . import ddrop
@@ -538,7 +540,11 @@ def ddrop_analysis_blocks(flies, trials, observation, title,
     blocks: list = []
 
     try:
-        measures = ddrop.report_metrics(flies.columns)
+        if measures is None:
+            measures = ddrop.default_tested(
+                observation_seconds=observation,
+                checkpoint_seconds=ddrop.DEFAULT_CHECKPOINT_SECONDS)
+        measures = [name for name in measures if name in flies.columns]
         blocks.append(_fig_to_block(
             da.metrics_figure(flies, measures, title),
             title="Key measures, per fly",
@@ -1000,8 +1006,10 @@ def _metric_tier_labels(experiment) -> dict:
     params = getattr(experiment, "parameters", None)
     if params is None:
         return {}
+    from . import ddrop
     primary, secondary = metric_tiers(params.get_tracking_type(),
-                                      params.interaction_distance_mm)
+                                      params.interaction_distance_mm,
+                                      ddrop.parameters_tested(params))
     if not secondary:
         return {}
     return {**{mt: "primary" for mt in primary},

@@ -79,8 +79,9 @@ class DDropExperimentType(ExperimentType):
     def project_report_sections(self, project, summary) -> list:
         from .. import report_figures
         flies, trials, observation = self._project_tables(project, summary)
-        return report_figures.ddrop_analysis_blocks(flies, trials, observation,
-                                                    project.name)
+        return report_figures.ddrop_analysis_blocks(
+            flies, trials, observation, project.name,
+            measures=project.tested_measures())
 
     def ai_summary_prompt(self) -> str:
         return super().ai_summary_prompt() + (

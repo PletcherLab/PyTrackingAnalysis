@@ -78,6 +78,9 @@ class Parameters:
         ## spacing of the climb checkpoints (Sec3_mm, Sec6_mm, ...).
         self.observation_seconds = 15.0
         self.checkpoint_seconds = 3.0
+        ## The measures tested between treatments, as the config states them
+        ## (``tested_measures``); None means the focal measures.
+        self.tested_measures = None
 
     def set_pairwise_defaults(self):
         """Pair-proximity and open-field settings (ADR-0014, ADR-0015).

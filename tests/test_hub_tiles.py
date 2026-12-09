@@ -34,7 +34,7 @@ def hub(qapp):  # noqa: F811
 #: sub-strip's five experiment-level tiles (ADR-0012; QC joined them
 #: 2026-12-08).
 CONTAINER_TILES = ["batch", "project", "experiment"]
-SUBTILES = ["analyze", "qc", "plots", "scripts", "ai"]
+SUBTILES = ["qc", "analyze", "plots", "scripts", "ai"]
 TILE_ORDER = CONTAINER_TILES + SUBTILES
 
 
@@ -208,8 +208,9 @@ def test_experiment_tile_expands_the_sub_tiles_and_collapses_them(hub, qapp):
         return widget.mapTo(central, widget.rect().topLeft())
 
     ## Left-aligned under the Experiment tile, on the row below it.
-    assert _top_left(hub._tiles["analyze"]).x() == _top_left(hub._tiles["experiment"]).x()
-    assert _top_left(hub._tiles["analyze"]).y() > _top_left(hub._tiles["experiment"]).y() \
+    first = hub._tiles[SUBTILES[0]]
+    assert _top_left(first).x() == _top_left(hub._tiles["experiment"]).x()
+    assert _top_left(first).y() > _top_left(hub._tiles["experiment"]).y() \
         + hub._tiles["experiment"].height()
 
     ## A sub tile opens its (existing) panel, anchored under the sub-strip.

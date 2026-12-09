@@ -320,7 +320,28 @@ def config_warnings(config) -> list[str]:
     if not isinstance(config, dict):
         return []
     return (_data_folder_warnings(config) + _about_warnings(config)
-            + _unused_threshold_warnings(config))
+            + _unused_threshold_warnings(config) + _tested_measures_warnings(config))
+
+
+def _tested_measures_warnings(config: dict) -> list[str]:
+    """``tested_measures`` (ticked in the Hub's Analyze panel) naming a
+    measure the summary will not have, or in a config that is not DDrop."""
+    global_cfg = config.get('global')
+    if not isinstance(global_cfg, dict):
+        return []
+    from . import ddrop
+    if ddrop.TESTED_KEY not in global_cfg:
+        return []
+    from . import experiment_types
+    try:
+        exp_type = experiment_types.get_experiment_type(global_cfg.get('experiment_type'))
+        tracking = exp_type.resolve_tracking_type(global_cfg).name
+    except Exception:  # noqa: BLE001 - the type checks report it
+        return []
+    if tracking != "DDROPTRACKER":
+        return [f"{ddrop.TESTED_KEY} is used only by a DDrop Experiment and is "
+                "ignored; remove it from global:."]
+    return ddrop.tested_problems(global_cfg)
 
 
 def _unused_threshold_warnings(config: dict) -> list[str]:

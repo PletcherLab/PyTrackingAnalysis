@@ -53,15 +53,27 @@ def _removal_rows(excluded_df) -> int:
                .str.startswith(prefix).sum())
 
 
-def _recorded_removed_regions(excluded_df) -> set | None:
-    """Regions a saved ``_Excluded.csv`` says were removed, or ``None`` when
-    the file predates the Reason column and cannot answer."""
+def _removals_disagree(excluded_df, regions, flies) -> bool | None:
+    """Does a saved ``_Excluded.csv`` disagree with the declared removed
+    *regions* and *flies* (a DDrop Experiment's, ADR-0026)? ``None`` when
+    the file predates the Reason column and cannot answer.
+
+    Every removal row must be one a declaration explains (its region, or
+    its fly), and every declaration must have rows."""
     if "Reason" not in excluded_df.columns \
             or "TrackingRegion" not in excluded_df.columns:
         return None
     prefix = removals.REMOVAL_PREFIX
-    mask = excluded_df["Reason"].astype(str).str.startswith(prefix)
-    return {str(r) for r in excluded_df.loc[mask, "TrackingRegion"]}
+    rows = excluded_df[excluded_df["Reason"].astype(str).str.startswith(prefix)]
+    row_regions = rows["TrackingRegion"].astype(str)
+    row_flies = (rows["Fly"].astype(str) if "Fly" in rows.columns
+                 else pd.Series("", index=rows.index))
+    by_region = row_regions.isin({str(r) for r in regions})
+    by_fly = row_flies.isin({str(f) for f in flies})
+    if not (by_region | by_fly).all():
+        return True
+    return (set(map(str, regions)) != set(row_regions[by_region])
+            or set(map(str, flies)) != set(row_flies[by_fly]))
 
 
 def is_project_dir(path) -> bool:
@@ -319,6 +331,84 @@ def write_replicate_hypotheses(project_dir, hypotheses) -> list[str]:
         atomic_write_text(
             path, lambda h, c=config: yaml.safe_dump(c, h, sort_keys=False,
                                                      allow_unicode=True))
+        changed.append(path)
+    return changed
+
+
+def _yaml_mapping(path) -> dict:
+    with open(path, encoding="utf-8") as handle:
+        loaded = yaml.safe_load(handle) or {}
+    return loaded if isinstance(loaded, dict) else {}
+
+
+def _set_global(config: dict, key: str, value) -> bool:
+    """Set (or, for None, remove) ``global.<key>`` of *config*; True when
+    that changed it. A config without a ``global:`` mapping is left alone."""
+    g = config.get("global")
+    if not isinstance(g, dict):
+        return False
+    if value is None:
+        return g.pop(key, _ABSENT) is not _ABSENT
+    if g.get(key, _ABSENT) == value:
+        return False
+    g[key] = value
+    return True
+
+
+def _dump_yaml(path, payload) -> None:
+    atomic_write_text(
+        path, lambda h, c=payload: yaml.safe_dump(c, h, sort_keys=False,
+                                                  allow_unicode=True))
+
+
+def designed_project_file(directory) -> str | None:
+    """The ``project.yaml`` of the Project with a design that *directory*
+    is a replicate of, or None: where its analysis settings are saved."""
+    parent = os.path.dirname(os.path.abspath(str(directory)))
+    if not is_project_dir(parent):
+        return None
+    path = os.path.join(parent, PROJECT_FILENAME)
+    try:
+        design = _yaml_mapping(path).get("design")
+    except (OSError, yaml.YAMLError):
+        return None
+    return path if isinstance(design, dict) and design else None
+
+
+def save_tested_measures(directory, tested) -> list[str]:
+    """Save the measures a DDrop Experiment tests, *tested* (None: the
+    default, which removes the key), and return the files changed.
+
+    A replicate of a Project with a design saves them where every analysis
+    setting lives, in the design, and in every replicate's own config, so
+    the Project still matches its replicates (as Directional Hypotheses
+    are, ADR-0017); a replicate reading its recording's config takes them
+    from the design (ADR-0020). Anything else saves them in its own config.
+    """
+    from . import ddrop, layout
+    directory = os.path.abspath(str(directory))
+    value = None if tested is None else ddrop.in_reading_order(tested)
+    parent = os.path.dirname(directory)
+    changed: list[str] = []
+    project_file = designed_project_file(directory)
+    if project_file is not None:
+        payload = _yaml_mapping(project_file)
+        design = payload["design"]
+        if not isinstance(design.get("global"), dict):
+            design["global"] = {}
+        if _set_global(design, ddrop.TESTED_KEY, value):
+            _dump_yaml(project_file, payload)
+            changed.append(project_file)
+        for path in replicate_config_paths(parent):
+            config = _yaml_mapping(path)
+            if _set_global(config, ddrop.TESTED_KEY, value):
+                _dump_yaml(path, config)
+                changed.append(path)
+        return changed
+    path = layout.config_path(directory)
+    config = _yaml_mapping(path)
+    if _set_global(config, ddrop.TESTED_KEY, value):
+        _dump_yaml(path, config)
         changed.append(path)
     return changed
 
@@ -660,6 +750,8 @@ class Project:
         t = experiment_types.get_experiment_type(g.get("experiment_type"))
         for key, expected in design_global.items():
             resolver = self._RESOLVERS.get(key)
+            if key == "tested_measures":
+                continue                    # _tested_problems, below
             if key == "experiment_type":
                 actual = t.name
                 expected_cmp = expected_type.name
@@ -711,6 +803,12 @@ class Project:
                 problems.append(
                     f"{label}: tracking_type is '{tt}' but the project uses "
                     f"'{self.tracking_type_name}'")
+        try:
+            ddrop_replicate = t.resolve_tracking_type(g).name == "DDROPTRACKER"
+        except Exception:  # noqa: BLE001 - reported by the type checks above
+            ddrop_replicate = False
+        if ddrop_replicate:
+            problems += self._tested_problems(label, g, design_global)
         if "hypotheses" not in design_global \
                 and canonical_hypotheses(g.get("hypotheses")):
             ## A prediction the design does not make is still a design
@@ -726,6 +824,29 @@ class Project:
                     f"design requires {counting_names} (in that order; "
                     f"aliases are experiment-specific)")
         return problems
+
+    def _tested_problems(self, label: str, g: dict,
+                         design_global: dict) -> list[str]:
+        """A DDrop replicate must test what the design tests, each resolved
+        with the replicate's own checkpoints, so a config that leaves the
+        key out matches a design stating the default (and the other way
+        round). The Hub's Analyze panel saves both together."""
+        from . import ddrop
+        key = ddrop.TESTED_KEY
+        if key not in design_global and key not in g:
+            return []
+        theirs = ddrop.config_tested(g)
+        design_side = {k: v for k, v in g.items() if k != key}
+        if key in design_global:
+            design_side[key] = design_global[key]
+        ours = ddrop.config_tested(design_side)
+        if theirs == ours:
+            return []
+        return [f"{label}: tested_measures are {theirs} but the project design "
+                f"tests {ours}. Ticking them in the Hub's Analyze panel saves "
+                "both; to load the Project now, make them the same in "
+                "project.yaml and this replicate's tracking_config.yaml, or "
+                "delete the key from both."]
 
     def design_problems_for(self, config: dict,
                             label: str = "this config") -> list[str]:
@@ -906,7 +1027,8 @@ class Project:
         """Cheap per-replicate status from saved artifacts (no data load)."""
         status = {"analyzed": False, "report": False, "flies": None,
                   "excluded": None, "removed": None, "stale": False,
-                  "declared": len(removals.read_removals(self.experiment_dir(name))),
+                  "declared": len(removals.read_removals(self.experiment_dir(name)))
+                  + len(removals.read_removed_flies(self.experiment_dir(name))),
                   "flagged": None,
                   "has_data": has_experiment_data(self.experiment_dir(name))}
         path = self._summary_csv(name)
@@ -926,24 +1048,24 @@ class Project:
             except Exception:  # noqa: BLE001
                 pass
         excl = self._summary_csv(name, "_Excluded.csv")
-        recorded = None
+        directory = self.experiment_dir(name)
+        regions = set(removals.read_removals(directory))
+        flies = set(removals.read_removed_flies(directory))
+        disagree = None
         if excl:
             try:
                 edf = pd.read_csv(excl)
                 status["excluded"] = len(edf)
                 status["removed"] = _removal_rows(edf)
-                recorded = _recorded_removed_regions(edf)
+                disagree = _removals_disagree(edf, regions, flies)
             except Exception:  # noqa: BLE001
                 pass
         ## Stale = the declaration disagrees with what the saved analysis
         ## recorded (ADR-0010). Compared by content, not mtime: copying a
         ## Project between drives reorders mtimes but never the content.
         if status["analyzed"]:
-            declared = set(removals.read_removals(self.experiment_dir(name)))
-            if recorded is None:
-                status["stale"] = bool(declared)
-            else:
-                status["stale"] = declared != recorded
+            status["stale"] = bool(regions or flies) if disagree is None \
+                else disagree
         report = os.path.join(self.experiment_dir(name),
                               f"{name}_report.pdf")
         status["report"] = os.path.isfile(report)
@@ -1142,7 +1264,22 @@ class Project:
         prefix = "PercentInteracting_"
         distances = [str(c)[len(prefix):] for c in columns
                      if str(c).startswith(prefix)]
+        if tt == Parameters.TrackingType.DDROPTRACKER:
+            return stats_metrics(tt, distances, self.tested_measures())
         return stats_metrics(tt, distances) or ["FinalPI"]
+
+    def tested_measures(self) -> list:
+        """The measures a DDrop Project tests: the design's, or the first
+        replicate's without a design (the replicates match either way), with
+        the first replicate's checkpoints for the default's last one."""
+        from . import ddrop
+        first = (dict(self._global(self.experiment_names[0]))
+                 if self.experiment_names else {})
+        design_global = dict(self.design.get("global") or {}) \
+            if self.design else {}
+        if ddrop.TESTED_KEY in design_global:
+            first[ddrop.TESTED_KEY] = design_global[ddrop.TESTED_KEY]
+        return ddrop.config_tested(first)
 
     def _metric_frames(self, summary: pd.DataFrame,
                        facet: pd.DataFrame | None):

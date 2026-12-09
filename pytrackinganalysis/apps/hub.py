@@ -197,7 +197,7 @@ class HubWindow(QMainWindow):
     #: The five tiles the Experiment tile expands into (ADR-0012; QC joined
     #: them 2026-12-08). Their panels anchor under the sub-strip, so opening
     #: one expands it.
-    _EXPERIMENT_SUBTILES = ("analyze", "qc", "plots", "scripts", "ai")
+    _EXPERIMENT_SUBTILES = ("qc", "analyze", "plots", "scripts", "ai")
     #: The sub-strip's fixed height: one compact tile plus its bottom margin.
     _SUB_STRIP_HEIGHT = StatusTile.COMPACT_HEIGHT + 8
 
@@ -330,8 +330,10 @@ class HubWindow(QMainWindow):
         sub_lay.setContentsMargins(10, 0, 10, 8)
         sub_lay.setSpacing(2)
         for key, title, icon_name, cat in (
-            ("analyze", "Analyze", "basic", Category.ANALYZE),
+            ## QC first: the recording is checked before it is analysed
+            ## (user request 2026-12-08).
             ("qc", "QC", "quality", Category.QC),
+            ("analyze", "Analyze", "basic", Category.ANALYZE),
             ("plots", "Plots", "plots", Category.PLOTS),
             ("scripts", "Scripts", "scripts", Category.SCRIPTS),
             ("ai", "AI", "ai", Category.AI),
@@ -396,7 +398,7 @@ class HubWindow(QMainWindow):
             ## each panel a little air and no more (user feedback
             ## 2026-08-29 — the 440–500px panels stretched every button to
             ## twice what it said).
-            "analyze": (310, ["analyze"]),
+            "analyze": (self._ANALYZE_PANEL_WIDTH, ["analyze"]),
             "qc": (260, ["qc"]),
             "plots": (260, ["plots"]),
             "scripts": (390, ["scripts"]),
@@ -583,6 +585,17 @@ class HubWindow(QMainWindow):
         self._facet_checkbox.toggled.connect(lambda _on: self._refresh_tiles())
         card.add_body(self._facet_checkbox)
 
+        ## A DDrop Experiment's tested measures (Scott, 2026-12-08): a box per
+        ## measure, rebuilt for each loaded experiment, hidden for any other
+        ## type (which tests what its tracking type fixes).
+        self._tested_host = QWidget()
+        tested_lay = QVBoxLayout(self._tested_host)
+        tested_lay.setContentsMargins(0, 0, 0, 0)
+        tested_lay.setSpacing(4)
+        self._tested_boxes: dict[str, QCheckBox] = {}
+        self._tested_host.hide()
+        card.add_body(self._tested_host)
+
         # Tracks (button, base_label) for any button whose text gets the
         # "(facet)" suffix appended when the checkbox is on.
         self._dynamic_label_buttons: list[tuple[ActionButton, str]] = []
@@ -620,6 +633,179 @@ class HubWindow(QMainWindow):
 
         self._cards["analyze"] = card
         self._cards_lay.addWidget(card)
+
+    # ---------------- DDrop: the measures tested ----------------
+
+    #: The Analyze panel's width (see panel_map) and the most boxes one row
+    #: of tested measures holds before it wraps.
+    _ANALYZE_PANEL_WIDTH = 310
+    _TESTED_PER_ROW = 5
+    #: Columns a group's boxes start right of the first, so like boxes line
+    #: up: Reached's 25-90% under Latency's, not under "Seen".
+    _TESTED_COLUMN_OFFSET = {"Reached": 1}
+
+    def _rebuild_tested_measures(self) -> None:
+        """The tested-measure boxes for the loaded experiment: one row per
+        aspect of the climb, short labels with the column and its meaning
+        in the tooltip, ticked as its config tests them (the five focal
+        measures unless it says otherwise). Only a DDrop Experiment has
+        them; the Faceted box, which a DDrop trial has no use for, gives
+        way to them."""
+        from .. import ddrop
+        from .. import project as prj
+
+        host = self._tested_host
+        lay = host.layout()
+        while lay.count():
+            widget = lay.takeAt(0).widget()
+            if widget is not None:
+                widget.setParent(None)
+                widget.deleteLater()
+        self._tested_boxes = {}
+        params = getattr(self._exp, "parameters", None)
+        try:
+            is_ddrop = params is not None \
+                and params.get_tracking_type().name == "DDROPTRACKER"
+        except Exception:  # noqa: BLE001 - a status display must not fail
+            is_ddrop = False
+        panel = getattr(self, "_panels", {}).get("analyze")
+        if not is_ddrop:
+            host.hide()
+            self._facet_checkbox.show()
+            if panel is not None:
+                panel.set_panel_width(self._ANALYZE_PANEL_WIDTH)
+            return
+
+        self._facet_checkbox.hide()
+        ticked = set(ddrop.parameters_tested(params))
+        head = QLabel("Tested between treatments")
+        head.setStyleSheet("font-weight: 600;")
+        head_row = QWidget()
+        head_lay = QHBoxLayout(head_row)
+        head_lay.setContentsMargins(0, 0, 0, 0)
+        head_lay.setSpacing(4)
+        head_lay.addWidget(head)
+        head_lay.addStretch(1)
+        ## Tick or untick every box in one go, saved once (user request
+        ## 2026-12-08). Small: they act on the boxes, not on the analysis.
+        for text, everything, tip in (
+                ("Choose All", True, "Tick every measure: all are tested."),
+                ("Choose None", False, "Untick every measure: none is tested.")):
+            button = QToolButton()
+            button.setText(text)
+            button.setToolTip(tip)
+            button.setStyleSheet("QToolButton { font-size: 8pt; padding: 1px 6px; }")
+            button.clicked.connect(
+                lambda _checked=False, on=everything: self._choose_tested(on))
+            head_lay.addWidget(button)
+            if everything:
+                self._btn_tested_all = button
+            else:
+                self._btn_tested_none = button
+        lay.addWidget(head_row)
+        ## One grid for every row, so each column of boxes lines up down the
+        ## card (user feedback 2026-12-08); a group longer than a row (short
+        ## checkpoints) wraps onto the next, its label left blank.
+        rows = QWidget()
+        grid = QGridLayout(rows)
+        grid.setContentsMargins(0, 0, 0, 0)
+        grid.setHorizontalSpacing(10)
+        grid.setVerticalSpacing(2)
+        per_row = self._TESTED_PER_ROW
+        row = 0
+        for title, names in ddrop.measure_groups(*self._ddrop_windows(params)):
+            label = QLabel(title)
+            label.setStyleSheet("color: palette(mid);")
+            grid.addWidget(label, row, 0)
+            offset = self._TESTED_COLUMN_OFFSET.get(title, 0)
+            for i, name in enumerate(names):
+                ## Left to right from the group's first column, wrapping.
+                position = offset + i
+                box = QCheckBox(ddrop.short_label(name))
+                box.setChecked(name in ticked)
+                box.setToolTip(f"{name}: {ddrop.metric_label(name)}"
+                               + (" — the primary measure"
+                                  if name in ddrop.PRIMARY_METRICS else ""))
+                box.toggled.connect(self._on_tested_toggled)
+                grid.addWidget(box, row + position // per_row,
+                               1 + position % per_row)
+                self._tested_boxes[name] = box
+            row += max(1, (offset + len(names) + per_row - 1) // per_row)
+        ## The columns keep their boxes' width; the spare width goes right.
+        grid.setColumnStretch(per_row + 1, 1)
+        lay.addWidget(rows)
+        directory = self._experiment_dir()
+        in_design = directory is not None \
+            and prj.designed_project_file(directory) is not None
+        note = QLabel(
+            ("Saved in the Project's design and every replicate, so the "
+             "Project report tests them too. " if in_design else
+             "Saved in this experiment's tracking_config.yaml. ")
+            + "Mean speed is primary, the rest exploratory; Run Analysis to "
+              "test them.")
+        note.setWordWrap(True)
+        note.setStyleSheet("color: palette(mid); font-style: italic;")
+        lay.addWidget(note)
+        host.show()
+        if panel is not None:
+            ## As wide as the longest row asks, and never narrower than
+            ## the panel's own: the rows are short on purpose.
+            needed = rows.sizeHint().width() + 2 * 14 + 2 * 8 + 2 * 4 + 24
+            panel.set_panel_width(max(self._ANALYZE_PANEL_WIDTH, needed))
+
+    def _choose_tested(self, everything: bool) -> None:
+        """Tick (or untick) every tested-measure box, and save once."""
+        if not self._tested_boxes:
+            return
+        for box in self._tested_boxes.values():
+            box.blockSignals(True)
+            box.setChecked(everything)
+            box.blockSignals(False)
+        self._on_tested_toggled()
+
+    @staticmethod
+    def _ddrop_windows(params) -> tuple:
+        """``(checkpoint_seconds, observation_seconds)`` of *params*."""
+        from .. import ddrop
+        return (getattr(params, "checkpoint_seconds", ddrop.DEFAULT_CHECKPOINT_SECONDS),
+                getattr(params, "observation_seconds", ddrop.DEFAULT_OBSERVATION_SECONDS))
+
+    def _on_tested_toggled(self, _on: bool = False) -> None:
+        """Save the ticks (the default set as no key at all) and use them
+        for the loaded experiment's next run."""
+        from .. import ddrop
+        from .. import project as prj
+
+        exp = self._exp
+        directory = self._experiment_dir()
+        if exp is None or directory is None:
+            return
+        params = exp.parameters
+        ticked = [name for name, box in self._tested_boxes.items()
+                  if box.isChecked()]
+        default = ddrop.default_tested(*self._ddrop_windows(params))
+        value = None if set(ticked) == set(default) \
+            else ddrop.in_reading_order(ticked)
+        try:
+            changed = prj.save_tested_measures(directory, value)
+        except Exception as err:  # noqa: BLE001
+            self._warn(f"Could not save the tested measures: {err}")
+            self._rebuild_tested_measures()
+            return
+        params.tested_measures = value
+        config = getattr(exp, "config", None)
+        g = config.get("global") if isinstance(config, dict) else None
+        if isinstance(g, dict):
+            if value is None:
+                g.pop(ddrop.TESTED_KEY, None)
+            else:
+                g[ddrop.TESTED_KEY] = value
+        tested = ddrop.parameters_tested(params)
+        where = (f"saved in {len(changed)} file(s)" if changed
+                 else "nothing to save")
+        self._log.append_line(
+            f"Tested measures: {', '.join(tested) or 'none'} ({where}). "
+            "Run Analysis to test them.")
 
     # ---------------- QC card ----------------
 
@@ -3300,6 +3486,7 @@ class HubWindow(QMainWindow):
             cuts = ", ".join(str(c) for c in cutoffs)
             self._facet_checkbox.setText(f"Faceted (cutoffs: {cuts})")
         self._rebuild_plot_buttons()
+        self._rebuild_tested_measures()
         # Sync labels after both rebuild + checkbox state changes.
         self._refresh_dynamic_labels()
 
@@ -3315,6 +3502,7 @@ class HubWindow(QMainWindow):
         self._facet_checkbox.setEnabled(False)
         self._facet_checkbox.setChecked(False)
         self._rebuild_plot_buttons()
+        self._rebuild_tested_measures()
         ## Re-derives every experiment-gated button from _exp being None.
         self._set_busy(False)
         self._refresh_scripts()
@@ -3773,6 +3961,8 @@ class HubWindow(QMainWindow):
         self._btn_ai_summary.setEnabled(
             (not busy) and self._exp is not None and self._ai_available
         )
+        ## A tick changes what the next run tests, never the one running.
+        self._tested_host.setEnabled(not busy)
         # Plot rendering, script runs, and Batch Runs are workloads too;
         # leaving their cards live during a task let a second one start
         # behind the first.

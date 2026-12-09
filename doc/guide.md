@@ -597,10 +597,20 @@ height measured up from the bottom of the tube's ROI:
 
 `_Summary.csv` holds one row per fly, each measure the mean of its trials
 (`NTrials`, `NTrialsStartedHigh` say how many); `_Summary_PerTrial.csv` holds
-every tube of every trial. The statistics compare flies: `AvgSpeed` is the
-primary metric for now; `SecTo90`, `SecFirstSeen` and `PercResting` are
-tested as exploratory. A removed region (§9) removes its tube from every
-trial.
+every tube of every trial. The statistics compare flies, on the measures
+ticked under **Tested between treatments** in the Hub's Analyze panel, which
+saves them as `tested_measures:` in `global:` (in a Project with a design, in
+the design and every replicate). Five are ticked to begin with: `AvgSpeed`
+(the primary measure), `TotalUpDist_mm`, the climb by the end of the
+observation (`Sec15_mm`), `SecFirstSeen` and `SecTo90`; every other ticked
+measure is exploratory. **Choose All** and **Choose None** tick or untick
+every box at once. The same measures are plotted fly by fly in **Key
+measures, per fly** (`docs/adr/0027`).
+
+A dead or lost fly is removed in the QC Viewer's **Removed flies** card
+(§5.4): every trial it was in leaves the analysis, whichever tube
+(`removed_flies:` in `removed_regions.yaml`, `docs/adr/0026`). A removed
+region (§9) still removes its tube from every trial.
 
 After the metrics, `_Stats.txt` and the report carry the DDrop analyses, all
 exploratory (`docs/adr/0023`), for one recording and again for a Project's
@@ -1167,7 +1177,7 @@ tiles, one per level of the containment hierarchy:
 — with the **output area at full width** underneath. Batch and Project work
 on containers (a Batch or a Project); **Experiment** is the loaded replicate,
 and **clicking it expands a second row of five sub-tiles** beneath it —
-**Analyze · QC · Plots · Scripts · AI** — the tools that act on that experiment.
+**QC · Analyze · Plots · Scripts · AI** — the tools that act on that experiment.
 Clicking Experiment again folds them away — so does choosing Batch or
 Project, or clicking into the output area: the expanded row counts as the
 one open thing. The sub-tiles are title-only chips (their status is in the
@@ -1272,19 +1282,20 @@ The panels:
     regions…** (§9.2.1).  At the bottom, a **Script** picker with **Run script** /
     **Edit scripts…** (§8.3; the built-in **Report pipeline** and **Standard
     pipeline** are always available).
-- **Analyze** — a **Faceted** checkbox (its label shows the configured
-  cutoffs, and the buttons it applies to gain a `(facet)` suffix while it is
-  on) over **Run Analysis**, **Create PDF Report**,
-  **Summarize** and **Run pairwise comparisons** for the loaded experiment.
-  Run Analysis and Create PDF Report ask for optional run notes.  All tasks run
-  on a background thread; stdout/stderr streams to the **Output** tab in real
-  time.
 - **QC** — **Open QC Viewer** opens the QC Viewer (§5.4) on the loaded
   experiment, analyzed or not, for every tracking type; **Run QC** runs the
   quality checks again and rewrites its `qc/` folder.  The tile's tooltip
   says how many QC plots that folder holds.  (Before 2026-12-08 the viewer
   opened only by itself, after a load that ran QC, and Run QC was **Run QC
   only** on the Analyze card.)
+- **Analyze** — a **Faceted** checkbox (its label shows the configured
+  cutoffs, and the buttons it applies to gain a `(facet)` suffix while it is
+  on; for a DDrop Experiment, the **Tested between treatments** boxes, §4.1.2,
+  in its place) over **Run Analysis**, **Create PDF Report**,
+  **Summarize** and **Run pairwise comparisons** for the loaded experiment.
+  Run Analysis and Create PDF Report ask for optional run notes.  All tasks run
+  on a background thread; stdout/stderr streams to the **Output** tab in real
+  time.
 - **Plots** — dynamically populated with the faceted plots valid for the loaded
   tracking type (`plot_pi_facet`, `plot_totaldistance_facet`, etc.).  Each click
   adds a new tab to the PlotDock, rendered as a static PNG.
@@ -1429,6 +1440,12 @@ The Hub opens it after loading a replicate that has not been analyzed, and the
     time series so bad-tracking regions jump out visually.
 - **Export data_quality.csv** writes the full table to disk for external
   review.
+- For a DDrop Experiment, **Removed flies** takes the place of Removed
+  regions (`docs/adr/0026`): one row per fly, with its treatment and the tube
+  it was in in each trial.  Selecting a fly draws its climbs in the **Fly —
+  climbs** tab, one line per trial, the 25/50/75/90% heights dashed; selecting
+  a tracker selects its fly.  **Save removed flies** writes `removed_flies:`
+  in `removed_regions.yaml` and re-filters the loaded experiment.
 
 ### 5.5 Plot Editor (`pytrack-plots`)
 
@@ -2112,9 +2129,7 @@ region can be removed where you are already looking at it (ADR-0021):
   config; it never removes a fly from the analysis.  This is also the window a
   standalone experiment, which the Hub cannot load, has for its removals.
 - **QC Viewer → Removed regions**, under the trackers table.  One row per
-  region of the config (for a DDrop Experiment, whose config names no
-  tracking regions, one per tube the recording has), with the number of
-  flies the recording has in it
+  region of the config, with the number of flies the recording has in it
   (`no data` for an empty well).  Selecting a tracker selects its region.
   **Save removed regions** writes the file and re-filters the loaded
   experiment.  Closing or reloading with unsaved ticks asks first.  The

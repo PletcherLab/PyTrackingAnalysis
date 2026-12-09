@@ -56,46 +56,193 @@ X_LOCATION_MULTIPLIER = 1
 Y_LOCATION_MULTIPLIER = -1
 
 
-#: The tested metrics (Metric Tier, ADR-0016). AvgSpeed separated the
+#: The primary metric (Metric Tier, ADR-0016): AvgSpeed separated the
 #: treatments most clearly in the lab's example analysis (with TotalDistance,
-#: which it nearly duplicates); the rest are descriptive until the lab picks.
+#: which it nearly duplicates). Every other tested measure is secondary.
 PRIMARY_METRICS = ["AvgSpeed"]
-SECONDARY_METRICS = ["SecTo90", "SecFirstSeen", "PercResting"]
 
-#: Reader-facing names of the DDrop measures, for plots and the stats file.
+#: The config key naming the measures tested between treatments and plotted
+#: fly by fly (``global.tested_measures``), ticked in the Hub's Analyze panel.
+#: Absent, the focal measures are (:func:`default_tested`).
+TESTED_KEY = "tested_measures"
+
+#: The focal measures (Scott, 2026-12-08), tested and plotted unless the
+#: config says otherwise, with the climb at the last checkpoint (``Sec15_mm``
+#: at the default 15 s).
+FOCAL_MEASURES = ["AvgSpeed", "TotalUpDist_mm", "SecFirstSeen", "SecTo90"]
+
+#: Every measure that can be tested, by aspect of the climb, in reading
+#: order. ``"<checkpoints>"`` stands for the recording's ``Sec<t>_mm``.
+CHECKPOINTS = "<checkpoints>"
+MEASURE_GROUPS = (
+    ("Speed", ["AvgSpeed", "AvgTop10Speed"]),
+    ("Distance", ["TotalDistance", "TotalUpDist_mm", "TotalYDist_mm", "MaxY_mm"]),
+    ("Climb by", [CHECKPOINTS]),
+    ("Latency", ["SecFirstSeen"] + [f"SecTo{h}" for h in CLIMB_HEIGHTS]),
+    ("Reached", [f"Reached{h}" for h in CLIMB_HEIGHTS]),
+    ("Activity", ["PercWalking", "PercMicro", "PercResting"]),
+)
+
+#: Reader-facing names of the DDrop measures, for plots, the stats file and
+#: the Hub's tooltips. Checkpoints, latencies and reached shares are named
+#: by :func:`metric_label`.
 METRIC_LABELS = {
     "AvgSpeed": "mean speed (mm/s)",
-    "SecTo90": "seconds to 90% of the tube",
-    "SecFirstSeen": "seconds until first seen",
-    "PercResting": "share of time resting",
-    "MaxY_mm": "highest climb (mm)",
+    "AvgTop10Speed": "mean of the fastest 10% of frames (mm/s)",
+    "TotalDistance": "total distance moved (mm)",
     "TotalUpDist_mm": "total distance climbed (mm)",
+    "TotalYDist_mm": "total vertical distance, up and down (mm)",
+    "MaxY_mm": "highest climb (mm)",
+    "SecFirstSeen": "seconds until first seen",
+    "PercWalking": "share of time walking",
+    "PercMicro": "share of time in small movements",
+    "PercResting": "share of time resting",
 }
 
-#: The measures both DDrop reports plot fly by fly, by treatment (Scott,
-#: 2026-12-08), in this order, followed by the climb at the last checkpoint
-#: (``Sec15_mm`` at the default 15 s): see :func:`report_metrics`.
-REPORT_METRICS = ["SecFirstSeen", "AvgSpeed", "TotalUpDist_mm", "SecTo90"]
+#: The Hub's checkbox labels, short so the whole list fits a narrow panel;
+#: the group title says what they measure, the tooltip names the column.
+SHORT_LABELS = {
+    "AvgSpeed": "Mean", "AvgTop10Speed": "Top 10%",
+    "TotalDistance": "Total", "TotalUpDist_mm": "Up", "TotalYDist_mm": "Vertical",
+    "MaxY_mm": "Highest", "SecFirstSeen": "Seen",
+    "PercWalking": "Walk", "PercMicro": "Micro", "PercResting": "Rest",
+}
 
 _CHECKPOINT_RE = re.compile(r"^Sec(\d+(?:\.\d+)?)_mm$")
+_HEIGHT_RE = re.compile(r"^(SecTo|Reached)(\d+)$")
 
 
-def report_metrics(columns) -> list:
-    """:data:`REPORT_METRICS` and the last checkpoint's climb, of those in
-    *columns* (a summary's): the climb by the end of the observation."""
-    names = [str(c) for c in columns]
-    marks = [(float(m.group(1)), name) for name in names
-             if (m := _CHECKPOINT_RE.match(name))]
-    return ([name for name in REPORT_METRICS if name in names]
-            + ([max(marks)[1]] if marks else []))
+def checkpoint_names(checkpoint_seconds=DEFAULT_CHECKPOINT_SECONDS,
+                     observation_seconds=DEFAULT_OBSERVATION_SECONDS) -> list:
+    """``Sec<t>_mm`` for every checkpoint of the observation."""
+    return [f"Sec{_fmt(s)}_mm" for s in checkpoints(checkpoint_seconds,
+                                                     observation_seconds)]
+
+
+def measure_groups(checkpoint_seconds=DEFAULT_CHECKPOINT_SECONDS,
+                   observation_seconds=DEFAULT_OBSERVATION_SECONDS) -> list:
+    """:data:`MEASURE_GROUPS` with the checkpoints of these settings."""
+    marks = checkpoint_names(checkpoint_seconds, observation_seconds)
+    return [(title, [n for name in names
+                     for n in (marks if name == CHECKPOINTS else [name])])
+            for title, names in MEASURE_GROUPS]
+
+
+def measure_names(checkpoint_seconds=DEFAULT_CHECKPOINT_SECONDS,
+                  observation_seconds=DEFAULT_OBSERVATION_SECONDS) -> list:
+    """Every measure that can be tested, in reading order."""
+    return [name for _title, names in measure_groups(checkpoint_seconds,
+                                                     observation_seconds)
+            for name in names]
+
+
+def in_reading_order(names) -> list:
+    """*names* in :data:`MEASURE_GROUPS` order, checkpoints by time; a name
+    that is not a DDrop measure keeps its place after them."""
+    def rank(name):
+        name = str(name)
+        mark = _CHECKPOINT_RE.match(name)
+        for i, (_title, group) in enumerate(MEASURE_GROUPS):
+            if mark and CHECKPOINTS in group:
+                return (i, group.index(CHECKPOINTS), float(mark.group(1)))
+            if name in group:
+                return (i, group.index(name), 0.0)
+        return (len(MEASURE_GROUPS), 0, 0.0)
+    return sorted(dict.fromkeys(str(n) for n in names), key=rank)
+
+
+def default_tested(checkpoint_seconds=DEFAULT_CHECKPOINT_SECONDS,
+                   observation_seconds=DEFAULT_OBSERVATION_SECONDS) -> list:
+    """The focal measures and the climb at the last checkpoint."""
+    marks = checkpoint_names(checkpoint_seconds, observation_seconds)
+    return in_reading_order(FOCAL_MEASURES + marks[-1:])
+
+
+def tested_measures(stated, checkpoint_seconds=DEFAULT_CHECKPOINT_SECONDS,
+                    observation_seconds=DEFAULT_OBSERVATION_SECONDS) -> list:
+    """The measures tested: *stated* (a config's ``tested_measures``) in
+    reading order, or the default when it states none. An empty list tests
+    nothing."""
+    if stated is None:
+        return default_tested(checkpoint_seconds, observation_seconds)
+    if isinstance(stated, str):
+        stated = [stated]
+    return in_reading_order(str(n).strip() for n in stated if str(n).strip())
+
+
+def config_tested(global_cfg) -> list:
+    """The measures a config's ``global:`` tests."""
+    g = global_cfg if isinstance(global_cfg, dict) else {}
+
+    def number(key, default):
+        value = g.get(key, default)
+        return value if isinstance(value, (int, float)) \
+            and not isinstance(value, bool) else default
+    return tested_measures(g.get(TESTED_KEY),
+                           number("checkpoint_seconds", DEFAULT_CHECKPOINT_SECONDS),
+                           number("observation_seconds", DEFAULT_OBSERVATION_SECONDS))
+
+
+def parameters_tested(parameters) -> list:
+    """The measures an experiment's Parameters test."""
+    return tested_measures(
+        getattr(parameters, "tested_measures", None),
+        getattr(parameters, "checkpoint_seconds", DEFAULT_CHECKPOINT_SECONDS),
+        getattr(parameters, "observation_seconds", DEFAULT_OBSERVATION_SECONDS))
+
+
+def tiers(tested) -> tuple:
+    """``(primary, secondary)`` of the measures *tested*."""
+    tested = list(tested)
+    return ([m for m in tested if m in PRIMARY_METRICS],
+            [m for m in tested if m not in PRIMARY_METRICS])
+
+
+def tested_problems(global_cfg) -> list:
+    """What is wrong with a config's ``tested_measures``, as warnings: the
+    analysis still runs, testing the measures the recording has."""
+    g = global_cfg if isinstance(global_cfg, dict) else {}
+    stated = g.get(TESTED_KEY)
+    if stated is None:
+        return []
+    if not isinstance(stated, (list, str)):
+        return [f"{TESTED_KEY} should be a list of measure names; "
+                "tick them in the Hub's Analyze panel."]
+    known = set(measure_names(g.get("checkpoint_seconds", DEFAULT_CHECKPOINT_SECONDS),
+                              g.get("observation_seconds", DEFAULT_OBSERVATION_SECONDS)))
+    unknown = [n for n in config_tested(g) if n not in known]
+    if unknown:
+        return [f"{TESTED_KEY} names {', '.join(unknown)}, which a DDrop "
+                "summary with these settings does not have, so "
+                f"{'it is' if len(unknown) == 1 else 'they are'} not tested."]
+    return []
 
 
 def metric_label(name) -> str:
     """The reader-facing name of the DDrop measure *name*."""
-    mark = _CHECKPOINT_RE.match(str(name))
+    name = str(name)
+    mark = _CHECKPOINT_RE.match(name)
     if mark:
         return f"climb by {mark.group(1)} s (mm)"
-    return METRIC_LABELS.get(str(name), str(name))
+    height = _HEIGHT_RE.match(name)
+    if height:
+        kind, h = height.groups()
+        return (f"seconds to {h}% of the tube" if kind == "SecTo"
+                else f"share of knock-down trials reaching {h}% of the tube")
+    return METRIC_LABELS.get(name, name)
+
+
+def short_label(name) -> str:
+    """The Hub checkbox's label for *name*: :data:`SHORT_LABELS`, ``15 s``
+    for a checkpoint, ``90%`` for a latency or a reached share."""
+    name = str(name)
+    mark = _CHECKPOINT_RE.match(name)
+    if mark:
+        return f"{mark.group(1)} s"
+    height = _HEIGHT_RE.match(name)
+    if height:
+        return f"{height.group(2)}%"
+    return SHORT_LABELS.get(name, name)
 
 
 class NothingObserved(ValueError):
@@ -129,6 +276,44 @@ def _spans(numbers) -> str:
             parts.append(str(start) if start == n else f"{start}–{n}")
             start = None
     return ", ".join(parts)
+
+
+def fly_trials(trackers) -> dict:
+    """The flies of a recording's DDrop trackers (``{name: tracker}``):
+    ``{fly: {"treatment": str, "trials": [(trial, tube, tracker name)]}}``,
+    flies in natural order and each fly's trials in order. A tube the design
+    leaves unassigned is a fly of its own (:func:`default_fly`)."""
+    from natsort import natsorted
+
+    out: dict = {}
+    for name, tracker in trackers.items():
+        fly = str(getattr(tracker, "fly", "") or "")
+        if not fly:
+            continue
+        entry = out.setdefault(fly, {"treatment": "", "trials": []})
+        try:
+            treatment = str(tracker.get_treatment() or "").strip()
+        except Exception:  # noqa: BLE001 - a tracker without a design
+            treatment = ""
+        if treatment and not entry["treatment"]:
+            entry["treatment"] = treatment
+        entry["trials"].append((int(tracker.trial),
+                                str(tracker.tracking_region_id), str(name)))
+    for entry in out.values():
+        entry["trials"].sort()
+    return {fly: out[fly] for fly in natsorted(out)}
+
+
+def trials_text(trials) -> str:
+    """A fly's ``(trial, tube, ...)`` as ``T0 in 1–2; T5 in 4``."""
+    from natsort import natsorted
+
+    by_tube: dict = {}
+    for trial, tube, *_rest in trials:
+        by_tube.setdefault(str(tube), []).append(int(trial))
+    ordered = sorted(by_tube.items(), key=lambda item: min(item[1]))
+    return "; ".join(f"{tube} in {_spans(numbers)}" for tube, numbers in ordered) \
+        if ordered else ""
 
 
 def find_trial_files(directory) -> TrialFiles:

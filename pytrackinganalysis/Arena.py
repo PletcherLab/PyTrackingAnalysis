@@ -1046,12 +1046,14 @@ class Arena:
         plt.show()
 
     def plot_ddrop_metrics(self, metrics=None):
-        """One dot per fly (its trials averaged) for each of the reports'
-        DDrop measures (:func:`ddrop.report_metrics`), or *metrics*, by
+        """One dot per fly (its trials averaged) for each tested DDrop
+        measure (:func:`ddrop.parameters_tested`), or *metrics*, by
         treatment, with the treatment mean."""
         from . import ddrop_analysis
         flies = self.summarize()
-        metrics = list(metrics or ddrop.report_metrics(flies.columns))
+        metrics = [name for name in
+                   (metrics or ddrop.parameters_tested(self.parameters))
+                   if name in flies.columns]
         ddrop_analysis.metrics_figure(flies, metrics, self.experiment_name)
         plt.show()
 

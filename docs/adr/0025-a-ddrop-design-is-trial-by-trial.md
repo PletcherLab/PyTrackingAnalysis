@@ -1,5 +1,7 @@
 # A DDrop design is trial by trial
 
+**Followed up 2026-12-08:** the removal left open under Consequences is answered by ADR-0026: a DDrop fly is removed, not its tube, in the QC Viewer's **Removed flies**.
+
 ## Context
 
 ADR-0022 kept a DDrop tube's treatment where every other experiment keeps a

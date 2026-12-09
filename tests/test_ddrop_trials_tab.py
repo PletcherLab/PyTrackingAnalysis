@@ -367,28 +367,56 @@ def test_export_then_import_gives_the_same_trials(window, tmp_path, monkeypatch)
 # The QC Viewer
 # ---------------------------------------------------------------------------
 
-def test_the_qc_viewer_offers_the_recordings_tubes_for_removal(qapp, dialogs, tmp_path,
-                                                               monkeypatch):
-    """A DDrop config lists no tracking regions (ADR-0025), so the QC
-    Viewer's removals take the tubes the trial files hold."""
+def test_the_qc_viewer_removes_a_ddrop_experiments_flies(qapp, dialogs, tmp_path,
+                                                        monkeypatch):
+    """A DDrop fly changes tube from trial to trial, so the QC Viewer
+    removes flies, not regions (ADR-0026): one row per fly, its climbs drawn
+    as it is selected, every one of its trials out once it is removed."""
     from PyQt6.QtCore import Qt
 
     from pytrackinganalysis import Experiment as ExperimentMod
     from pytrackinganalysis import removals
-    from pytrackinganalysis.apps.qc_viewer import QcViewerWindow
+    from pytrackinganalysis.apps import qc_viewer
     from test_ddrop import _REPEATED, write_ddrop_recording
 
     root = write_ddrop_recording(tmp_path / "Drop", _REPEATED)
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
-    window = QcViewerWindow()
+    window = qc_viewer.QcViewerWindow()
     window._project_dir = root
     window._on_project_loaded(root, ExperimentMod.Experiment(str(root)))
-    panel = window._removals_panel
-    rows = [(panel.table.item(r, 1).text(), panel.table.item(r, 2).text())
-            for r in range(panel.table.rowCount())]
-    assert rows == [("T_0", "3"), ("T_1", "3"), ("T_2", "3")]
-    panel.table.item(1, 0).setCheckState(Qt.CheckState.Checked)
-    panel.table.item(1, 3).setText("escaped")
+    assert not window._regions_card.isVisibleTo(window)
+    assert window._flies_card.isVisibleTo(window)
+    panel = window._flies_panel
+    assert window._removals_panel is panel
+    rows = {panel.table.item(r, 1).text(): (panel.table.item(r, 2).text(),
+                                            panel.table.item(r, 3).text())
+            for r in range(panel.table.rowCount())}
+    assert rows["A"] == ("Ctrl", "T_0 in 1–2")
+    assert rows["B"] == ("Treated", "T_1 in 1–2")
+    assert rows["trial4-T_2"] == ("Treated", "T_2 in 4")
+    assert len(rows) == 7
+
+    ## Selecting a fly draws its climbs, one line per trial.
+    drawn = []
+    monkeypatch.setattr(window._plot_dock, "add_figure",
+                        lambda title, fig, **k: drawn.append((title, fig)))
+    panel.select_fly("A")
+    assert drawn and drawn[-1][0] == "Fly — climbs"
+    lines = [line.get_label() for line in drawn[-1][1].axes[0].get_lines()]
+    assert [label for label in lines if label.startswith("trial")] == \
+        ["trial 1 (T_0)", "trial 2 (T_0)"]
+    ## A tracker selected above selects its fly.
+    panel.select_fly_of("T_1_0_trial2")
+    assert panel.selected_fly() == "B"
+
+    row = next(r for r in range(panel.table.rowCount())
+               if panel.table.item(r, 1).text() == "A")
+    panel.table.item(row, 0).setCheckState(Qt.CheckState.Checked)
+    panel.table.item(row, 4).setText("died")
     assert panel.save()
-    assert removals.read_removals(str(root)) == {"T_1": "escaped"}
+    assert removals.read_removed_flies(str(root)) == {"A": "died"}
+    assert removals.read_removals(str(root)) == {}
+    ## The loaded experiment drops every trial of the fly at once.
+    excluded = window._exp.excluded_flies
+    assert set(excluded["Fly"]) == {"A"} and sorted(excluded["Trial"]) == [1, 2]
     window.close()

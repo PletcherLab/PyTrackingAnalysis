@@ -9,7 +9,9 @@ Loads an :class:`Experiment` from a project directory and renders:
   vs time, cumulative distance, and a data-quality timeline;
 * the replicate's removed regions, ticked here while looking at its data and
   saved to its ``removed_regions.yaml`` (ADR-0021). The table above still
-  shows a removed fly: quality control describes the recording.
+  shows a removed fly: quality control describes the recording. A DDrop
+  Experiment removes flies instead, each one's climbs drawn as its row is
+  selected (ADR-0026).
 
 Heavy reuse of :meth:`Arena.get_data_quality` and per-tracker
 ``rawdata``; new per-tracker plots are built locally (not through
@@ -58,6 +60,7 @@ from .. import APP_NAME
 from .. import Experiment as ExperimentMod
 from .. import removals
 from ..help import make_topbar_help_button
+from ._removed_flies_panel import RemovedFliesPanel
 from ._removed_regions_panel import RemovedRegionsPanel, config_region_names
 from .common import TaskWorker, shutdown_worker
 from ..ui import (
@@ -87,6 +90,8 @@ _TAB_XY = "Tracker — XY"
 _TAB_DISTANCE = "Tracker — Distance"
 _TAB_XY_TIME = "Tracker — X/Y(t)"
 _TAB_QUALITY = "Tracker — Quality"
+## A DDrop fly's climbs, one line per trial, re-drawn for each fly selected.
+_TAB_FLY = "Fly — climbs"
 
 # Width of the amber warning band below the pass threshold. The pass threshold
 # itself is never hardcoded here — see _qc_cutoff_for().
@@ -237,10 +242,33 @@ class QcViewerWindow(QMainWindow):
             ),
             icon_name="qc",
         )
-        self._removals_panel = RemovedRegionsPanel()
-        self._removals_panel.saved.connect(self._on_removals_saved)
-        removals_card.add_body(self._removals_panel)
+        self._regions_panel = RemovedRegionsPanel()
+        self._regions_panel.saved.connect(self._on_removals_saved)
+        removals_card.add_body(self._regions_panel)
         left_lay.addWidget(removals_card)
+        self._regions_card = removals_card
+
+        ## A DDrop Experiment's unit is the fly, which changes tube between
+        ## trials: the fly is what is removed (ADR-0026). Shown instead of
+        ## Removed regions when one is loaded.
+        flies_card = Card(
+            "Removed flies",
+            category=Category.QC,
+            subtitle=(
+                "Select a fly to see its climbs, one line per trial. Tick it to "
+                "leave every one of its trials out of the analysis, and say "
+                "why. Selecting a tracker above selects its fly here."
+            ),
+            icon_name="qc",
+        )
+        self._flies_panel = RemovedFliesPanel()
+        self._flies_panel.saved.connect(self._on_removals_saved)
+        self._flies_panel.fly_selected.connect(self._show_fly_plot)
+        flies_card.add_body(self._flies_panel)
+        left_lay.addWidget(flies_card)
+        self._flies_card = flies_card
+        flies_card.hide()
+        self._removals_panel = self._regions_panel
 
         tools_card = Card(
             "Export",
@@ -308,7 +336,8 @@ class QcViewerWindow(QMainWindow):
             return
         if not self._settle_unsaved_removals():
             return
-        self._removals_panel.clear()
+        self._regions_panel.clear()
+        self._flies_panel.clear()
 
         self._project_dir = path
         self._path_lbl.setText(path.name or str(path))
@@ -349,8 +378,17 @@ class QcViewerWindow(QMainWindow):
         self._log.append_line(str(self._exp))
         self._refresh_table()
         self._show_qc_artifacts()
-        self._removals_panel.load(path, self._region_names(path, exp),
-                                  list(exp.arena.trackers.keys()))
+        by_fly = ExperimentMod.Arena.summarizes_flies(exp.parameters)
+        self._regions_card.setVisible(not by_fly)
+        self._flies_card.setVisible(by_fly)
+        if by_fly:
+            from .. import ddrop
+            self._removals_panel = self._flies_panel
+            self._flies_panel.load(path, ddrop.fly_trials(exp.arena.trackers))
+        else:
+            self._removals_panel = self._regions_panel
+            self._regions_panel.load(path, self._region_names(path, exp),
+                                     list(exp.arena.trackers.keys()))
 
     @staticmethod
     def _region_names(path: Path, exp) -> list[str]:
@@ -483,8 +521,29 @@ class QcViewerWindow(QMainWindow):
         if df.empty:
             return
         tracker_name = str(df.iloc[sel[0].row()]["Tracker"])
-        self._removals_panel.select_region_of(tracker_name)
+        if self._removals_panel is self._flies_panel:
+            self._flies_panel.select_fly_of(tracker_name)
+        else:
+            self._regions_panel.select_region_of(tracker_name)
         self._show_tracker_plots(tracker_name)
+
+    def _show_fly_plot(self, fly: str) -> None:
+        """A DDrop fly's climbs, one line per trial (ADR-0026)."""
+        if self._exp is None:
+            return
+        from .. import ddrop_analysis
+
+        trackers = [t for t in self._exp.arena.trackers.values()
+                    if str(getattr(t, "fly", "")) == str(fly)]
+        if not trackers:
+            return
+        try:
+            fig = ddrop_analysis.fly_climb_figure(
+                fly, trackers, self._exp.parameters.observation_seconds)
+        except Exception as err:  # noqa: BLE001 — said, never raised in a slot
+            self._log_issue(f"[qc] could not draw fly {fly}: {err}")
+            return
+        self._plot_dock.add_figure(_TAB_FLY, fig, replace_existing=True)
 
     # ==================================================================
     # Removed regions (ADR-0021)
@@ -493,9 +552,11 @@ class QcViewerWindow(QMainWindow):
     def _on_removals_saved(self, declared: dict) -> None:
         """The replicate's removals were just written: say so, and re-apply
         them to the loaded experiment, as the Hub's window does."""
+        unit = "fly(ies)" if self._removals_panel is self._flies_panel \
+            else "region(s)"
         if self._project_dir is not None:
             self._log.append_line(
-                f"[removals] saved {len(declared)} removed region(s) for "
+                f"[removals] saved {len(declared)} removed {unit} for "
                 f"{self._project_dir.name}. Re-run the analysis for the change "
                 "to reach saved results.")
         if self._exp is None:
@@ -513,9 +574,10 @@ class QcViewerWindow(QMainWindow):
         if not self._removals_panel.has_unsaved_changes():
             return True
         buttons = QMessageBox.StandardButton
+        what = "flies" if self._removals_panel is self._flies_panel else "regions"
         answer = QMessageBox.question(
-            self, "Removed regions",
-            "The removed regions were changed and not saved. Save them?",
+            self, f"Removed {what}",
+            f"The removed {what} were changed and not saved. Save them?",
             buttons.Save | buttons.Discard | buttons.Cancel, buttons.Save)
         if answer == buttons.Save:
             return self._removals_panel.save()

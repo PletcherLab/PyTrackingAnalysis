@@ -425,6 +425,45 @@ def metrics_figure(flies, metrics, title, ncols: int = 3):
     return fig
 
 
+def fly_climb_figure(fly, trackers, observation=None):
+    """One fly's climb: its height in the tube over each trial, one line per
+    trial, with the latency heights as dashed lines (the QC Viewer's
+    Removed flies, ADR-0026). *trackers* are the fly's DDrop trackers."""
+    import matplotlib.pyplot as plt
+
+    trackers = sorted(trackers, key=lambda t: int(t.trial))
+    fig, ax = plt.subplots(figsize=(7, 4))
+    tube_mm = None
+    for tracker in trackers:
+        seconds, height = tracker.height_trace()
+        tube = tracker.tube_height_px * tracker.parameters.mm_per_pixel
+        tube_mm = tube if tube_mm is None else max(tube_mm, tube)
+        ax.plot(seconds, height, lw=1.2,
+                label=f"trial {tracker.trial} ({tracker.tracking_region_id})")
+    if tube_mm:
+        for h in LATENCY_HEIGHTS:
+            ax.axhline(tube_mm * h / 100, color="0.7", lw=0.7, ls="--", zorder=0)
+            ax.text(1.0, tube_mm * h / 100, f" {h}%", transform=ax.get_yaxis_transform(),
+                    va="center", fontsize=7, color="0.45")
+        ax.set_ylim(0, tube_mm * 1.02)
+    if observation:
+        ax.set_xlim(0, float(observation))
+    treatment = ""
+    if trackers:
+        try:
+            treatment = str(trackers[0].get_treatment() or "").strip()
+        except Exception:  # noqa: BLE001
+            treatment = ""
+    ax.set_xlabel("Seconds")
+    ax.set_ylabel("Height in the tube (mm)")
+    ax.set_title(f"Fly {fly}" + (f" — {treatment}" if treatment else "")
+                 + f" ({len(trackers)} trial{'s' if len(trackers) != 1 else ''})")
+    if trackers:
+        ax.legend(fontsize=8, frameon=False, loc="lower right")
+    fig.tight_layout()
+    return fig
+
+
 def latency_figure(trials, observation, title, tests=None):
     """For each climb height, the share of knock-down trials in which the fly
     had passed it, over time, by treatment: Kaplan–Meier curves, which equal
