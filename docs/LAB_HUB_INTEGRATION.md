@@ -251,25 +251,42 @@ They rely on this behaviour:
   `tracking_config.yaml` beside `data/`.
   - Opened for a person, its title names them, and **Experimenter** starts as their handle
     when the About names nobody.
+  - Its **Design** tab holds the **Experiment type**, **Tracking type** and **Tracking
+    rig**, the **Design factors** (each with its **Kind**, added with **Add factor**) and
+    **What each level means**.
   - **From data** reads the regions from the workbook in `data/`, even before a config is
     saved.
   - Regions to leave out are ticked under **Removed**, with a **Reason**, on **Tracking
     regions**, and kept in `removed_regions.yaml`.
+  - For a **DDrop Experiment** (ADR-0025), which fixes the tracker at the D-Drop Tracker,
+    the **Trials** tab takes the place of **Tracking regions**: each tube in each trial
+    gets its **Fly** and its levels, with **Same flies as the trial before**, **Same
+    treatments as the trial before** and **Import design CSV…**. No form removes a DDrop
+    fly before the recording is filed: the Wizards say a fly is removed in the analysis.
   - For a member of an analysis, it opens the run's config through `tracking_member.yaml`,
     and never writes into that pointer file or the run's folder.
 - **The main window.** Given a Project's folder, it opens that Project.
   **Initialize existing directory…**, on the **Create/Load** card, makes a Project of an
   analysis folder LabData made, filling in **Directory** from the folder it was opened on.
+  **Validate YAMLs**, on the **Project** tile, checks a lone recording's
+  `tracking_config.yaml`, a DDrop one's `trials:` included.
+- **The QC Viewer**, opened with **Open QC Viewer** on the **QC** tile, for a replicate of
+  a Project only. For a DDrop Experiment (ADR-0026), its **Removed flies** card takes the
+  place of **Removed regions**: tick **Remove**, give a **Reason**, press **Save removed
+  flies**. A removed fly leaves every trial it was in, and is kept under `removed_flies:` in
+  the member's `removed_regions.yaml`. The Hub's **Removed regions…** still writes regions
+  only, and takes a DDrop tube out of every trial.
 
-Labels the Wizards and the Lab Plugin's Skills quote from pyTrack's
-windows: **About**, **Add factor**, **Create
-report**, **Create/Load**, **Design**, **Directory**, **Edit config…**, **Experiment
-configs…**, **Experiment type**, **Experimental design factors**, **Experimenter**,
-**Experiments**, **From data**, **Generate N regions**, **Global**, **Initialize existing
-directory…**, **OK**, **Project**, **Project design…**, **Purpose**, **Reason**,
-**Removed**, **Save**, **Series**, **Shared design (enforced on every replicate)**,
-**Start from another recording…**, **Title**, **Tracking regions**, **Tracking rig**,
-**Tracking type**, **Valence Experiment**, **Validate YAMLs**.
+Labels the Wizards and the Lab Plugin's Skills quote from pyTrack's windows: **About**,
+**Add factor**, **Create report**, **Create/Load**, **DDrop Experiment**, **Design**,
+**Design factors**, **Directory**, **Edit config…**, **Experiment configs…**, **Experiment
+type**, **Experimenter**, **Experiments**, **Fly**, **From data**, **Generate N regions**,
+**Global**, **Import design CSV…**, **Initialize existing directory…**, **Kind**, **OK**,
+**Open QC Viewer**, **Project**, **Project design…**, **Purpose**, **QC**, **Reason**,
+**Remove**, **Removed**, **Removed flies**, **Same flies as the trial before**, **Save**,
+**Save removed flies**, **Series**, **Shared design (enforced on every replicate)**, **Start
+from another recording…**, **Title**, **Tracking regions**, **Tracking rig**, **Tracking
+type**, **Trials**, **Valence Experiment**, **Validate YAMLs**, **What each level means**.
 
 ### The data contract with LabData
 
@@ -280,6 +297,10 @@ Specified in `../labdata_project/specs/SOURCE_FORMATS.md` (sections "pytrackinga
   - a recording folder: DTrack's export in `data/` (the workbook and every
     `_Data_<N>.csv` in `data/` itself, anything else in `data/extra_files/`),
     `tracking_config.yaml` with its `about:`, design and regions, and `removed_regions.yaml`;
+  - a DDrop Experiment (LabData's decision CH; ADR-0025 and ADR-0026): one
+    `_Data_<N>.csv` per trial, its design under `trials:` with `tracking_regions` empty,
+    and its removed flies under `removed_flies:` in `removed_regions.yaml`. LabData files
+    it as a run of the assay `ddrop`, whose units are the flies;
   - the start date, from a date in the folder's name (`2026-11-20` or `20Nov26`; a DTrack
     export records none);
   - a Project's `project.yaml` and results, and each replicate folder's name for its date.
