@@ -1,5 +1,6 @@
-"""Tests for the report subsystem: the backend-agnostic document model, the
-reportlab backend, the backend dispatcher, and the report-native figure builder.
+"""Tests for pyTrack's reports: the report-native figure builders, the report
+models the experiment types build, and the files pyTrack writes from them. The
+block model and its renderers are pyLabKit's (``labkit.report``), tested there.
 
 Hermetic — nothing is read from disk except the temp PDF these tests write.
 """
@@ -10,90 +11,11 @@ import os
 
 import numpy as np
 import pandas as pd
-import pytest
+
+from labkit import report
+from labkit.report import model as m
 
 from pytrackinganalysis import Parameters, report_figures
-from pytrackinganalysis import report
-from pytrackinganalysis.report import model as m
-
-
-def _sample_report() -> report.Report:
-    r = report.Report("UnitExperiment")
-    r.add(m.Cover("UnitExperiment", "Tracking Analysis Report",
-                  metadata=[("Tracking type", "TWOCHOICETRACKER"),
-                            ("Project", "C:/" + "long/" * 40 + "proj")],
-                  status=m.StatusLine("Data quality: 3/4 ok", m.Level.ERROR)))
-    r.add(m.SectionDivider("Analysis"))
-    r.add(m.Preformatted("a" * 400, title="Stats"))          # must not overflow
-    r.add(m.Table(["Treatment", "HighQuality"],
-                  [["control", "0.98"], ["chr", "0.72"]],
-                  title="Summary", row_levels=[m.Level.OK, m.Level.ERROR]))
-    return r
-
-
-def test_reportlab_backend_writes_a_pdf(tmp_path):
-    out = tmp_path / "r.pdf"
-    report.render(_sample_report(), str(out))
-    assert out.exists()
-    head = out.read_bytes()[:5]
-    assert head == b"%PDF-", "output is not a PDF"
-    assert out.stat().st_size > 1500
-
-
-def test_long_monospaced_line_is_wrapped_not_clipped():
-    # The backend soft-wraps long monospaced lines so they cannot run off the
-    # page; the wrap width must be a sane positive number of characters.
-    from pytrackinganalysis.report.backends import reportlab_backend as rb
-
-    assert rb._MONO_WRAP > 40
-    wrapped = rb._wrap_mono("x" * 400)
-    assert all(len(line) <= rb._MONO_WRAP for line in wrapped.splitlines())
-
-
-def test_the_pdf_backend_collapses_consecutive_page_breaks():
-    """Two PageBreaks in a row render a page holding nothing but the running
-    header and footer. A caller cannot see from the model that a divider
-    starts its own page, so writing the break by hand has to be harmless.
-    (pySurv's fix, carried 2026-12-10.)"""
-    from reportlab.platypus import PageBreak
-
-    from pytrackinganalysis.report.backends import reportlab_backend as rb
-
-    doubled = m.Report(title="doubled")
-    doubled.add(m.Paragraph("before"))
-    doubled.add(m.PageBreak())
-    doubled.add(m.PageBreak())
-    doubled.add(m.SectionDivider("A section"))
-    doubled.add(m.PageBreak())
-    doubled.add(m.Paragraph("after"))
-
-    flow = rb._blocks_to_flowables(doubled, rb._styles())
-    breaks = [i for i, f in enumerate(flow) if isinstance(f, PageBreak)]
-    assert breaks, "the divider still starts and ends its own page"
-    assert all(b + 1 not in breaks for b in breaks), \
-        "two PageBreaks in a row would render an empty page"
-
-    # A report that opens on a divider does not open on a blank page.
-    opening = m.Report(title="opening").add(m.SectionDivider("First"))
-    flow = rb._blocks_to_flowables(opening, rb._styles())
-    assert not isinstance(flow[0], PageBreak)
-
-
-def test_dispatcher_lists_reportlab_and_rejects_unknown(tmp_path):
-    assert "reportlab" in report.available_backends()
-    with pytest.raises(ValueError, match="Unknown report backend"):
-        report.render(_sample_report(), str(tmp_path / "x.pdf"), backend="nope")
-
-
-def test_model_stays_free_of_rendering_imports():
-    # The whole point of the split: the document model must not drag in a
-    # rendering engine. Importing it must not import reportlab.
-    import importlib
-    import sys
-
-    sys.modules.pop("reportlab", None)
-    importlib.reload(importlib.import_module("pytrackinganalysis.report.model"))
-    assert "reportlab" not in sys.modules
 
 
 _PHASES = [(0, 10), (10, 70), (70, float("inf"))]  # the Valence default structure
@@ -861,7 +783,8 @@ def test_report_transitions_and_movement_use_free_y(monkeypatch):
 
 
 # --------------------------------------------------------------------------
-# The Markdown backend and the Markdown copy beside the PDF
+# pyTrack's Markdown copy beside the PDF: a figure link with a space is
+# percent-encoded, as pyTrack has always written it
 # --------------------------------------------------------------------------
 
 
@@ -880,69 +803,12 @@ def _png_bytes() -> bytes:
     return buf.getvalue()
 
 
-def test_markdown_backend_is_registered():
-    assert "markdown" in report.available_backends()
-
-
-def test_markdown_backend_headings_paragraphs_tables_figures(tmp_path):
-    r = _sample_report()
-    r.add(m.Heading("Details", level=1))
-    r.add(m.Paragraph("Some prose with a | pipe."))
-    r.add(m.Figure(_png_bytes(), title="Plot A", caption="A caption"))
-    out = tmp_path / "Exp_report.md"
-    assert report.render(r, str(out), backend="markdown") == str(out)
-
-    text = out.read_text(encoding="utf-8")
-    assert text.startswith("# UnitExperiment\n")
-    assert "## Analysis" in text                       # SectionDivider
-    assert "### Details" in text                       # Heading level 1
-    assert "Some prose with a | pipe." in text
-    assert "| Treatment | HighQuality |" in text      # a Markdown table
-    assert "|---|---|" in text
-    assert "❌ chr" in text                             # row level marked
-    assert "```\n" + "a" * 400 in text                 # Preformatted
-    assert "![Plot A](Exp_report_figures/figure_01.png)" in text
-    assert "*A caption*" in text
-    png = tmp_path / "Exp_report_figures" / "figure_01.png"
-    assert png.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
-
-
 def test_markdown_backend_links_a_spaced_folder_name(tmp_path):
     r = report.Report("T").add(m.Figure(_png_bytes(), title="P"))
     out = tmp_path / "My Exp_report.md"
     report.render(r, str(out), backend="markdown")
     assert "(My%20Exp_report_figures/figure_01.png)" in out.read_text(encoding="utf-8")
     assert (tmp_path / "My Exp_report_figures" / "figure_01.png").is_file()
-
-
-def test_render_with_markdown_writes_both_beside_each_other(tmp_path):
-    from pytrackinganalysis.report.render import render_with_markdown
-
-    pdf = tmp_path / "Exp_report.pdf"
-    got = render_with_markdown(_sample_report(), str(pdf))
-    assert got == str(pdf)
-    assert pdf.read_bytes()[:5] == b"%PDF-"
-    assert (tmp_path / "Exp_report.md").is_file()
-
-
-def test_markdown_is_still_written_when_the_pdf_fails(tmp_path, monkeypatch, capsys):
-    import importlib
-
-    render_mod = importlib.import_module("pytrackinganalysis.report.render")
-
-    real = render_mod.render
-
-    def _boom(rep, path, backend="reportlab"):
-        if backend == "reportlab":
-            raise RuntimeError("no fonts")
-        return real(rep, path, backend=backend)
-
-    monkeypatch.setattr(render_mod, "render", _boom)
-    pdf = tmp_path / "Exp_report.pdf"
-    got = render_mod.render_with_markdown(_sample_report(), str(pdf))
-    assert got == str(tmp_path / "Exp_report.md")
-    assert not pdf.exists()
-    assert "PDF report failed (no fonts)" in capsys.readouterr().out
 
 
 def test_create_report_writes_pdf_and_markdown_to_the_project_root(tmp_path):

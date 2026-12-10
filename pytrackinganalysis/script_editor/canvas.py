@@ -22,7 +22,9 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from ..ui import Category, category_color, icon
+from labkit.ui.icons import icon
+from labkit.ui.theme import Category, category_color
+from .. import ui as _pytrack_ui  # noqa: F401 - pyTrack's choices for the kit
 from .actions import ACTIONS, Action
 
 
@@ -132,7 +134,7 @@ class _StepCard(QFrame):
 
     def _update_style(self) -> None:
         # Unselected background comes from the app-wide theme QSS
-        # (ui/theme.py) so it tracks light/dark; the translucent selection
+        # (script_editor_rules in ui/__init__.py) so it tracks light/dark; the translucent selection
         # tint blends over either theme.
         col = category_color(self._action.category)
         sel = ("  background: rgba(100, 140, 220, 35);"

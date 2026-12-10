@@ -18,7 +18,7 @@ import dataclasses
 import pytest
 import yaml
 
-from pytrackinganalysis import about as about_mod
+from labkit import about as about_mod
 from pytrackinganalysis import config_validation
 from pytrackinganalysis import project as prj
 from pytrackinganalysis.Experiment import Experiment
@@ -1946,11 +1946,11 @@ def test_the_hub_points_a_replicate_at_the_about_tab(qapp, tmp_path):
 
 
 def test_the_help_says_where_to_start_and_what_the_section_holds():
-    from pytrackinganalysis.help.render import load_topic_markdown
+    from pytrackinganalysis.help import MANUAL
 
-    overview = load_topic_markdown("config_overview")
+    overview = MANUAL.pages.page_text("config_overview")
     assert "`about`" in overview and "pytrack-config" in overview
     for field in (*about_mod.KEY_ORDER, *about_mod.FACTOR_KINDS):
         assert f"`{field}`" in overview, field
     assert "Start from another recording" in overview
-    assert "about" in load_topic_markdown("getting_started")
+    assert "about" in MANUAL.pages.page_text("getting_started")

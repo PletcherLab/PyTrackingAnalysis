@@ -369,7 +369,7 @@ def _valence_experiment(tmp_path, hypotheses=None):
 
 def test_stats_report_and_figure_show_the_same_p(tmp_path):
     from pytrackinganalysis import report_figures
-    from pytrackinganalysis.report import model as m
+    from labkit.report import model as m
 
     exp = _valence_experiment(tmp_path, hypotheses=["Mutant < WT"])
     results = exp.headline_results()["FinalPI"]
@@ -465,7 +465,7 @@ def test_legacy_project_replicates_must_agree_on_hypotheses(tmp_path):
 
 
 def test_project_headline_is_shuffled_within_replicates(tmp_path):
-    from pytrackinganalysis.report import model as m
+    from labkit.report import model as m
 
     prj.create_project_file(str(tmp_path), "P", design=copy.deepcopy(_DESIGN))
     for i, name in enumerate(("Rep1", "Rep2", "Rep3")):

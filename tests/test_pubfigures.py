@@ -237,13 +237,6 @@ def test_render_all_writes_defaults_and_respects_specs_file(tmp_path):
     assert [os.path.basename(p) for p in written] == ["faceted_pi.pdf"]
 
 
-def test_resolve_font_family_always_returns_something():
-    families = pf.resolve_font_family("NoSuchFontEver")
-    assert families and all(isinstance(f, str) for f in families)
-
-
-# ---- Plot Editor app ------------------------------------------------------
-
 @pytest.fixture
 def qapp():
     from PyQt6.QtWidgets import QApplication
@@ -580,7 +573,7 @@ def test_facet_width_mode_keeps_panels_constant(tmp_path):
 
 
 def test_editor_facet_width_round_trip_and_wheelproof_controls(editor):
-    from pytrackinganalysis.apps import plot_editor as pe
+    from labkit.ui import widgets as kit
 
     editor.facet_width.setValue(55.0)
     editor._read_controls()
@@ -590,11 +583,11 @@ def test_editor_facet_width_round_trip_and_wheelproof_controls(editor):
     # scrolling the options panel never edits a hovered control.
     for combo in (editor.theme_combo, editor.mean_combo, editor.geom_combo,
                   editor.strip_combo, editor.plot_combo, editor.style_combo):
-        assert isinstance(combo, pe._NoWheelCombo)
-    assert isinstance(editor.font_combo, pe._NoWheelFontCombo)
+        assert isinstance(combo, kit.NoWheelComboBox)
+    assert isinstance(editor.font_combo, kit.NoWheelFontComboBox)
     for spin in (editor.width_mm, editor.height_mm, editor.facet_width,
                  editor.point_size, editor.jitter, editor.line_pt):
-        assert isinstance(spin, pe._NoWheelSpin)
+        assert isinstance(spin, kit.NoWheelDoubleSpinBox)
 
 
 def test_free_y_defaults_and_render(tmp_path):

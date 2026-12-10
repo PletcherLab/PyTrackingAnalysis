@@ -21,7 +21,9 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from ..ui import Category, category_color, icon
+from labkit.ui.icons import icon
+from labkit.ui.theme import Category, category_color
+from .. import ui as _pytrack_ui  # noqa: F401 - pyTrack's choices for the kit
 from .actions import ACTIONS, Action
 
 
@@ -38,7 +40,7 @@ class _ActionTile(QFrame):
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         col = category_color(action.category)
         # Background/hover/description colors come from the app-wide theme
-        # QSS (ui/theme.py) so they track light/dark toggles; only the
+        # QSS (script_editor_rules in ui/__init__.py) so they track light/dark toggles; only the
         # per-category accent is set here.
         self.setStyleSheet(
             f"QFrame#PtrackScriptTile {{"

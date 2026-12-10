@@ -19,9 +19,10 @@ import os
 import pandas as pd
 import yaml
 
+from labkit.io_utils import atomic_write_text
+
 from . import experiment_types, removals, windowing
 from .comparisons import canonical_hypotheses
-from .io_utils import atomic_write_text
 
 PROJECT_FILENAME = "project.yaml"
 #: The per-Experiment config. A Project never has one of its own: the shared
@@ -429,7 +430,7 @@ def new_replicate_config(config: dict) -> dict:
     """
     import copy
 
-    from . import about as about_mod
+    from labkit import about as about_mod
     from . import config_validation, layout
 
     config = copy.deepcopy(config)
@@ -588,7 +589,7 @@ class Project:
         self.about_warnings: list[str] = self._about_spread()
 
     def _about_spread(self) -> list[str]:
-        from . import about as about_mod
+        from labkit import about as about_mod
 
         try:
             lines = about_mod.meaning_spread(
@@ -1756,8 +1757,8 @@ class Project:
 
     def build_report_model(self, qc_cutoff: float = 0.9,
                            include_ai_summary: bool = True):
-        from .report import Report
-        from .report import model as _m
+        from labkit.report import Report
+        from labkit.report import model as _m
 
         summary, facet, excluded, missing = self.combined_frames()
         if summary is None:
@@ -1981,7 +1982,7 @@ class Project:
 
     def create_report(self, backend: str = "reportlab",
                       qc_cutoff: float = 0.9) -> str:
-        from .report.render import render_with_markdown
+        from labkit.report import render_with_markdown
         model = self.build_report_model(qc_cutoff=qc_cutoff)
         ext = {"reportlab": "pdf"}.get(backend, "pdf")
         out_path = os.path.join(self.project_directory,

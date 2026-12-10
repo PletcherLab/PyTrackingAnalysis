@@ -30,7 +30,7 @@ from dataclasses import dataclass
 
 import yaml
 
-from .io_utils import atomic_write_text
+from labkit.io_utils import atomic_write_text
 
 #: The per-experiment declaration. Fixed name at the Experiment Directory root
 #: — YAML, so Batch Tools' "Convert subdirectories" (which moves every

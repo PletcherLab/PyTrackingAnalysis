@@ -7,17 +7,13 @@ that the expected answer can be worked out by hand.
 
 from __future__ import annotations
 
-import os
-import sys
-
-# Must be set before anything imports Qt or pyplot: the suite runs without a
-# display, and a windowing backend would either fail or block on a dialog.
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-os.environ.setdefault("MPLBACKEND", "Agg")
-
 import matplotlib
 import pandas as pd
 import pytest
+
+# The shared core: headless Qt and matplotlib, the per-user folders and AI keys of each
+# test's own, sys.excepthook put back after each test. See labkit/testing.py.
+pytest_plugins = ["labkit.testing"]
 
 # The tracker modules import pyplot at module scope.
 matplotlib.use("Agg")
@@ -25,22 +21,24 @@ matplotlib.use("Agg")
 from pytrackinganalysis import Parameters  # noqa: E402
 
 
-@pytest.fixture(autouse=True)
-def _isolated_ui_settings(tmp_path_factory, monkeypatch):
-    """Point the persisted UI preferences (``ui.json``, the AI model cache) at
-    a folder of the test's own. Opening a Project in the Hub or the Config
-    Editor adds it to the recent list, so without this the suite wrote its
-    temporary folders into the user's real
-    ``~/.config/pytrackinganalysis/ui.json``."""
-    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path_factory.mktemp("xdg")))
+@pytest.fixture(scope="session", autouse=True)
+def _pytrack_shell_choices():
+    """pyTrack's choices for the shared shell (its glyphs, its theme's options), made when
+    ``pytrackinganalysis.ui`` is imported, as every window does. A test that builds a
+    widget straight from labkit gets them too."""
+    import pytrackinganalysis.ui  # noqa: F401
 
 
-@pytest.fixture(autouse=True)
-def _restore_excepthook(monkeypatch):
-    """Every window's ``main()`` installs a process-wide ``sys.excepthook``
-    (``apps.common.install_excepthook``); a test that runs one must not leave
-    it behind, or an error in a later test's slot would be logged, not seen."""
-    monkeypatch.setattr(sys, "excepthook", sys.excepthook)
+@pytest.fixture(scope="session", autouse=True)
+def _one_qapplication():
+    """One QApplication for the whole session, kept referenced (as labkit.testing's
+    ``qapp``, which several modules here shadow with a ``qapp`` of their own). One
+    that a module's fixture made and then dropped was destroyed under windows still
+    alive, which crashed a later test."""
+    from PyQt6.QtWidgets import QApplication
+
+    app = QApplication.instance() or QApplication([])
+    yield app
 
 
 DEFAULT_MINUTES = (0.0, 1.0, 2.0)

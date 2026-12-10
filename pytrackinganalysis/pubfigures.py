@@ -8,22 +8,23 @@ named, reusable :class:`PlotStyle` (look: size, theme, fonts, point/mean
 styling, treatment colors). Both persist in ``<project>/plot_specs.yaml``,
 written only by the Plot Editor; saved figures land in ``<project>/figures/``.
 
-SVG output uses ``svg.fonttype='none'`` so labels arrive in Illustrator as
-live, editable text; PDF embeds TrueType (fonttype 42) for the same reason.
+The core is pyLabKit's :mod:`labkit.figures`: reading and writing
+``plot_specs.yaml`` (named styles that figures share, ``SHARED_STYLES``), the
+plot-kind registry, fonts, and drawing to SVG/PDF/PNG with live text (SVG
+``svg.fonttype='none'``, PDF TrueType). What is pyTrack's own stays here: its
+plot types, its style and spec fields, its data, its builders and statistics.
 """
 
 from __future__ import annotations
 
-import io
 import os
-from dataclasses import dataclass, field, asdict
+from dataclasses import dataclass, field
+from typing import ClassVar
 
-import matplotlib
 import pandas as pd
-import yaml
 
-SPECS_FILENAME = "plot_specs.yaml"
-FIGURES_DIRNAME = "figures"
+from labkit import figures
+from labkit.figures import FIGURES_DIRNAME, SPECS_FILENAME, NoPlotData  # noqa: F401
 
 #: Ordered fallback palette for treatments a style does not name explicitly.
 DEFAULT_PALETTE = ["#2563eb", "#dc2626", "#16a34a", "#d97706",
@@ -32,11 +33,28 @@ DEFAULT_PALETTE = ["#2563eb", "#dc2626", "#16a34a", "#d97706",
 _THEMES = ("classic", "bw", "minimal")
 _MEAN_STYLES = ("point+sem", "bar+sem", "point+95ci", "bar+95ci")
 _GEOMS = ("dots", "box", "box+dots")
-_STRIP_STYLES = ("plain", "boxed")
+
+#: Generated plot type: one per interaction distance a summary carries.
+_INTERACTING_PREFIX = "faceted_interacting_"
+_INTERACTING_METRIC = "PercentInteracting_"
+
+
+def _interacting_type(plot_id: str) -> dict | None:
+    """The generated ``faceted_interacting_<d>`` type, or ``None``."""
+    if plot_id.startswith(_INTERACTING_PREFIX) and len(plot_id) > len(_INTERACTING_PREFIX):
+        d = plot_id[len(_INTERACTING_PREFIX):]
+        return {"metric": f"{_INTERACTING_METRIC}{d}",
+                "y_label": f"Fraction of time within {d} mm",
+                "y_limits": (0.0, 1.0), "ref_line": None,
+                "display": f"Interaction < {d} mm (faceted)"}
+    return None
+
 
 #: The faceted metric plots. ``ref_line`` / ``y_limits`` are per-type spec
 #: defaults; ``y_label`` may carry ``{region1}`` (resolved per experiment).
-PLOT_TYPES: dict[str, dict] = {
+#: Iterating gives the static types; a lookup also answers for the generated
+#: ``faceted_interacting_<d>`` ones (:func:`_interacting_type`).
+PLOT_TYPES: figures.PlotKinds[dict] = figures.PlotKinds({
     "faceted_pi": {
         "metric": "FinalPI", "y_label": "Preference index",
         "y_limits": (-1.0, 1.0), "ref_line": 0.0,
@@ -58,7 +76,7 @@ PLOT_TYPES: dict[str, dict] = {
         "display": "Transitions (faceted)",
     },
     ## Paired Open Field primary metrics (ADR-0016). Interaction plots are per
-    ## configured distance, so they are generated: see plot_type().
+    ## configured distance, so they are generated: see _interacting_type().
     "faceted_centrophobism": {
         "metric": "CentrophobismIndex", "y_label": "Centrophobism Index",
         "y_limits": (-1.0, 1.0), "ref_line": 0.0,
@@ -69,26 +87,13 @@ PLOT_TYPES: dict[str, dict] = {
         "y_limits": (0.0, 1.0), "ref_line": None,
         "display": "Exploration (faceted)",
     },
-}
-
-#: Generated plot type: one per interaction distance a summary carries.
-_INTERACTING_PREFIX = "faceted_interacting_"
-_INTERACTING_METRIC = "PercentInteracting_"
+}, resolver=_interacting_type)
 
 
 def plot_type(plot_id) -> dict | None:
     """The plot type for *plot_id*, including the generated
     ``faceted_interacting_<d>`` ones; ``None`` for an unknown id."""
-    plot_id = str(plot_id)
-    if plot_id in PLOT_TYPES:
-        return PLOT_TYPES[plot_id]
-    if plot_id.startswith(_INTERACTING_PREFIX) and len(plot_id) > len(_INTERACTING_PREFIX):
-        d = plot_id[len(_INTERACTING_PREFIX):]
-        return {"metric": f"{_INTERACTING_METRIC}{d}",
-                "y_label": f"Fraction of time within {d} mm",
-                "y_limits": (0.0, 1.0), "ref_line": None,
-                "display": f"Interaction < {d} mm (faceted)"}
-    return None
+    return PLOT_TYPES.get(str(plot_id))
 
 
 def plot_types_for(columns) -> dict:
@@ -112,11 +117,13 @@ def plot_types_for(columns) -> dict:
 # --------------------------------------------------------------------------
 
 @dataclass
-class PlotStyle:
-    """A named, reusable look shared by every figure that references it."""
+class PlotStyle(figures.PlotStyle):
+    """A named, reusable look shared by every figure that references it.
 
-    width_mm: float = 180.0
-    height_mm: float = 70.0
+    pyLabKit's shared fields (size, theme, font, text colour, points, strips,
+    panel, line weight, palette) plus pyTrack's own, written in pyTrack's key
+    order (``KEY_ORDER``)."""
+
     #: Per-facet panel width (mm). 0 = off (the figure is ``width_mm`` wide
     #: and panels share it). >0 = the figure width is derived as
     #: ``axis margin + facet_width_mm × shown facets`` so each panel keeps the
@@ -126,57 +133,31 @@ class PlotStyle:
     #: figure height is derived as panel height + margins that grow with the
     #: title / x label, so adding a label never squashes the panels.
     facet_height_mm: float = 0.0
-    theme: str = "classic"            # classic | bw | minimal
-    font_family: str = "Arial"
     base_pt: float = 8.0
-    #: Color for all text — titles, axis labels, tick labels, strip text.
-    text_color: str = "#000000"
     #: Font size (pt) for the p-value bracket labels — independent of
     #: ``base_pt`` so brackets stay discreet at large base sizes.
     p_value_pt: float = 7.0
-    point_size: float = 1.6
-    point_alpha: float = 1.0
     jitter_width: float = 0.18
     mean_style: str = "point+sem"     # point+sem | bar+sem | point+95ci | bar+95ci
     mean_color: str = "#111111"
-    #: Black outline around each point (pt). 0 = no outline (points are drawn
-    #: solid in the treatment color); >0 = black edge of this weight with the
-    #: treatment color as the fill.
-    point_stroke: float = 0.0
     #: Data geometry: jittered dots, boxplots, or boxplots with dots overlaid.
     geom: str = "dots"                # dots | box | box+dots
-    #: ggplot-default facet strips: a bordered title box ("boxed") vs bare
-    #: text ("plain"). ``strip_bg`` fills the box; ``panel_bg`` (empty = theme
-    #: default) fills the plotting panels — the two are independent.
-    strip_style: str = "plain"        # plain | boxed
-    strip_bg: str = "#d9d9d9"
-    panel_bg: str = ""
-    #: Line weight (pt) for axis lines, ticks, panel/strip borders, and box
-    #: outlines.
-    line_pt: float = 0.8
     #: treatment name -> hex color; unmapped treatments cycle the palette.
     colors: dict = field(default_factory=dict)
     palette: list = field(default_factory=lambda: list(DEFAULT_PALETTE))
 
-    def to_dict(self) -> dict:
-        return asdict(self)
-
-    @classmethod
-    def from_dict(cls, data: dict | None) -> "PlotStyle":
-        data = dict(data or {})
-        known = {f for f in cls.__dataclass_fields__}
-        style = cls(**{k: v for k, v in data.items() if k in known})
-        if style.theme not in _THEMES:
-            style.theme = "classic"
-        if style.mean_style not in _MEAN_STYLES:
-            style.mean_style = "point+sem"
-        if style.geom not in _GEOMS:
-            style.geom = "dots"
-        if style.strip_style not in _STRIP_STYLES:
-            style.strip_style = "plain"
-        style.colors = dict(style.colors or {})
-        style.palette = list(style.palette or DEFAULT_PALETTE)
-        return style
+    CHOICES: ClassVar = {**figures.PlotStyle.CHOICES, "theme": _THEMES,
+                         "mean_style": _MEAN_STYLES, "geom": _GEOMS}
+    KEY_ORDER: ClassVar = (
+        "width_mm", "height_mm", "facet_width_mm", "facet_height_mm", "theme",
+        "font_family", "base_pt", "text_color", "p_value_pt", "point_size",
+        "point_alpha", "jitter_width", "mean_style", "mean_color", "point_stroke",
+        "geom", "strip_style", "strip_bg", "panel_bg", "line_pt", "colors", "palette",
+    )
+    #: pyTrack's figures keep the look they had: the style's font, then these
+    #: faces, forced onto every text (pyLabKit's defaults, said here).
+    FONT_FALLBACKS: ClassVar = figures.FALLBACK_FAMILIES
+    ONE_FONT: ClassVar = True
 
     def color_for(self, treatment: str, index: int) -> str:
         explicit = (self.colors or {}).get(str(treatment))
@@ -187,10 +168,9 @@ class PlotStyle:
 
 
 @dataclass
-class PlotSpec:
+class PlotSpec(figures.PlotSpec):
     """One figure's content decisions, plus the name of its style."""
 
-    style: str = "default"
     title: str = ""
     x_label: str = ""
     y_label: str = ""
@@ -218,23 +198,15 @@ class PlotSpec:
     #: pooled plot. Ignored when the data has no Experiment column.
     mark_experiments: bool = False
 
-    def to_dict(self) -> dict:
-        return asdict(self)
-
-    @classmethod
-    def from_dict(cls, data: dict | None) -> "PlotSpec":
-        data = dict(data or {})
-        known = {f for f in cls.__dataclass_fields__}
-        spec = cls(**{k: v for k, v in data.items() if k in known})
-        spec.facet_labels = dict(spec.facet_labels or {})
-        spec.treatments = {
+    def _settle(self) -> None:
+        self.facet_labels = dict(self.facet_labels or {})
+        self.treatments = {
             str(name): {"label": str((entry or {}).get("label", name)),
                         "show": bool((entry or {}).get("show", True))}
-            for name, entry in (spec.treatments or {}).items()
+            for name, entry in (self.treatments or {}).items()
         }
-        if spec.y_limits is not None:
-            spec.y_limits = [float(v) for v in spec.y_limits]
-        return spec
+        if self.y_limits is not None:
+            self.y_limits = [float(v) for v in self.y_limits]
 
 
 def default_spec(plot_id: str, region1: str = "region 1") -> PlotSpec:
@@ -255,24 +227,15 @@ def default_spec(plot_id: str, region1: str = "region 1") -> PlotSpec:
 # --------------------------------------------------------------------------
 
 @dataclass
-class ProjectSpecs:
+class ProjectSpecs(figures.ProjectSpecs):
     """The parsed ``plot_specs.yaml``: named styles, the project default
-    style, and the per-plot specs."""
+    style, and the per-plot specs. Named styles are shared: a change to one
+    restyles every figure that names it (``SHARED_STYLES``)."""
 
-    default_style: str = "default"
-    styles: dict = field(default_factory=dict)   # name -> PlotStyle
-    plots: dict = field(default_factory=dict)    # plot_id -> PlotSpec
-
-    def style_for(self, spec: PlotSpec) -> PlotStyle:
-        return (self.styles.get(spec.style)
-                or self.styles.get(self.default_style)
-                or PlotStyle())
-
-    def ensure_default_style(self) -> None:
-        if not self.styles:
-            self.styles["default"] = PlotStyle()
-        if self.default_style not in self.styles:
-            self.default_style = next(iter(self.styles))
+    style_class: ClassVar = PlotStyle
+    spec_class: ClassVar = PlotSpec
+    kinds: ClassVar = PLOT_TYPES
+    rule: ClassVar = figures.SHARED_STYLES
 
 
 def specs_path(project_dir: str) -> str:
@@ -280,41 +243,20 @@ def specs_path(project_dir: str) -> str:
 
 
 def load_project_specs(project_dir: str) -> ProjectSpecs:
-    path = specs_path(project_dir)
-    raw: dict = {}
-    if os.path.isfile(path):
-        with open(path, "r", encoding="utf-8") as f:
-            raw = yaml.safe_load(f) or {}
-    specs = ProjectSpecs(
-        default_style=str(raw.get("default_style", "default")),
-        styles={str(k): PlotStyle.from_dict(v)
-                for k, v in (raw.get("styles") or {}).items()},
-        plots={str(k): PlotSpec.from_dict(v)
-               for k, v in (raw.get("plots") or {}).items()
-               if plot_type(k) is not None},
-    )
-    specs.ensure_default_style()
-    return specs
+    """Read ``<project_dir>/plot_specs.yaml``; an absent file is an empty one.
+    A file that cannot be read raises :class:`labkit.figures.PlotSpecsError`
+    and is left as it is."""
+    return ProjectSpecs.load(project_dir)
 
 
 def save_project_specs(project_dir: str, specs: ProjectSpecs) -> str:
-    specs.ensure_default_style()
-    payload = {
-        "default_style": specs.default_style,
-        "styles": {k: v.to_dict() for k, v in specs.styles.items()},
-        "plots": {k: v.to_dict() for k, v in specs.plots.items()},
-    }
-    path = specs_path(project_dir)
+    """Write ``<project_dir>/plot_specs.yaml`` atomically (the Plot Editor
+    autosaves while the Hub's report may be reading it) and return its path."""
     ## Never recreate a project folder that was moved or deleted while the
-    ## editor had it open (atomic_write_text would mkdir a ghost of it).
+    ## editor had it open.
     if not os.path.isdir(project_dir):
         raise FileNotFoundError(f"project folder no longer exists: {project_dir}")
-    ## Atomic: the Plot Editor autosaves while the Hub's report may be
-    ## reading this file, and a truncate-then-write could be read half done.
-    from .io_utils import atomic_write_text
-    atomic_write_text(path, lambda f: yaml.safe_dump(
-        payload, f, sort_keys=False, allow_unicode=True))
-    return path
+    return str(specs.save(project_dir))
 
 
 # --------------------------------------------------------------------------
@@ -422,23 +364,6 @@ def merged_treatments(spec: PlotSpec, df: pd.DataFrame) -> dict:
 # Rendering
 # --------------------------------------------------------------------------
 
-_INSTALLED_FAMILIES: set | None = None
-
-
-def resolve_font_family(preferred: str) -> list[str]:
-    """The preferred family filtered to what is actually installed, with sane
-    sans fallbacks — so matplotlib never spams findfont warnings, and the SVG
-    names a font the current machine really rendered with."""
-    global _INSTALLED_FAMILIES
-    if _INSTALLED_FAMILIES is None:
-        from matplotlib import font_manager
-        _INSTALLED_FAMILIES = {f.name for f in font_manager.fontManager.ttflist}
-    candidates = [preferred, "Helvetica", "Arial", "Liberation Sans",
-                  "DejaVu Sans"]
-    available = [c for c in dict.fromkeys(candidates) if c in _INSTALLED_FAMILIES]
-    return available or ["DejaVu Sans"]
-
-
 #: Width allowance (mm) for the y-axis title, tick labels, and outer padding
 #: when the figure width is derived from a per-facet width. Keeping it
 #: constant is what makes each panel come out the same width regardless of
@@ -449,9 +374,7 @@ _AXIS_MARGIN_MM = 16.0
 def effective_width_mm(style: PlotStyle, n_facets: int | None) -> float:
     """The figure width to render at: ``width_mm``, unless a per-facet width
     is set — then margin + facet_width_mm × facets."""
-    if style.facet_width_mm and style.facet_width_mm > 0 and n_facets:
-        return _AXIS_MARGIN_MM + float(style.facet_width_mm) * int(n_facets)
-    return float(style.width_mm)
+    return figures.effective_width_mm(style, n_facets, _AXIS_MARGIN_MM)
 
 
 _PT_TO_MM = 25.4 / 72.0
@@ -481,7 +404,7 @@ def _theme_for(style: PlotStyle, n_facets: int | None = None,
     base = {"classic": p9.theme_classic,
             "bw": p9.theme_bw,
             "minimal": p9.theme_minimal}.get(style.theme, p9.theme_classic)
-    families = resolve_font_family(style.font_family)
+    families = figures.font_families(style)
     lw = float(style.line_pt)
     ink = style.text_color or "#000000"
     overrides = dict(
@@ -838,66 +761,18 @@ def figure_for(experiment, plot_id: str, spec: PlotSpec, style: PlotStyle):
     return build_ggplot(faceted_data(experiment, metric), spec, style)
 
 
-#: rcParams that keep vector text editable: SVG text stays text; PDF embeds
-#: TrueType (Type 42) rather than converting to Type 3 outlines.
-_VECTOR_RC = {"svg.fonttype": "none", "pdf.fonttype": 42, "ps.fonttype": 42}
-
-
-def _draw_rc(style: PlotStyle) -> dict:
-    """Draw-time rcParams: vector-text settings plus the style's resolved
-    font as the GLOBAL default, so any element that bypasses the theme
-    cascade still renders in the same face (mixed Liberation/DejaVu tick
-    labels read as a font "condensing" at some sizes)."""
-    families = resolve_font_family(style.font_family)
-    return {**_VECTOR_RC, "font.family": "sans-serif",
-            "font.sans-serif": families}
-
-
-def _draw_normalized(g, style: PlotStyle):
-    """Draw *g* and force ONE font family onto every text artist.
-
-    plotnine resolves some labels (e.g. individual tick labels) to concrete
-    single fonts on its own; on systems where the fallback chain mixes faces
-    (Liberation vs DejaVu) that read as the font "condensing" at some sizes.
-    Text is never shrunk to fit — an oversized label simply overflows."""
-    import matplotlib.text
-
-    families = resolve_font_family(style.font_family)
-    fig = g.draw()
-    for artist in fig.findobj(matplotlib.text.Text):
-        artist.set_fontfamily(families)
-    return fig
-
-
 def save_ggplot(g, path: str, style: PlotStyle, dpi: int = 300) -> str:
-    """Write *g* to *path* (format from the suffix).
+    """Write *g* to *path* (format from the suffix), atomically.
 
     The size comes from the figure's own theme (set by :func:`build_ggplot`),
-    which is facet-aware when the style uses a per-facet width."""
-    import matplotlib.pyplot as plt
-
-    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
-    with matplotlib.rc_context(_draw_rc(style)):
-        fig = _draw_normalized(g, style)
-        try:
-            fig.savefig(path, dpi=dpi)
-        finally:
-            plt.close(fig)
-    return path
+    which is facet-aware when the style uses a per-facet width. One font is
+    forced onto every text, and text stays live (:mod:`labkit.figures`)."""
+    return str(figures.save_figure(g, path, style, dpi))
 
 
 def render_png_bytes(g, style: PlotStyle, dpi: int = 120) -> bytes:
     """Raster preview from the SAME figure object the vector save uses."""
-    import matplotlib.pyplot as plt
-
-    buf = io.BytesIO()
-    with matplotlib.rc_context(_draw_rc(style)):
-        fig = _draw_normalized(g, style)
-        try:
-            fig.savefig(buf, format="png", dpi=dpi)
-        finally:
-            plt.close(fig)
-    return buf.getvalue()
+    return figures.render_png_bytes(g, style, dpi)
 
 
 # --------------------------------------------------------------------------

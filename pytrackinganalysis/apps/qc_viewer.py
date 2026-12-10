@@ -27,7 +27,7 @@ import sys
 from pathlib import Path
 from typing import Optional
 
-from ..gui_env import sanitize_input_method_environment
+from labkit.gui_env import sanitize_input_method_environment
 
 sanitize_input_method_environment()
 
@@ -56,29 +56,24 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from labkit.ui.excepthook import install_excepthook
+from labkit.worker import TaskWorker, shutdown_worker
+from labkit.ui.icons import configure_identity, icon
+from labkit.ui.theme import Category, apply_theme, resolved_mode, theme_toggle_icon, toggle_theme
+from labkit.ui.widgets import ActionButton, Card, OutputLog, PlotDock, TopBar
+from labkit.ui.zoom import ZoomableImageView
+from labkit.ui import settings as ui_settings
+from labkit.ui.table_model import DataFrameModel
+
 from .. import APP_NAME
 from .. import Experiment as ExperimentMod
 from .. import removals
-from ..help import make_topbar_help_button
+from ..help import topbar_help_button
 from ._removed_flies_panel import RemovedFliesPanel
 from ._removed_regions_panel import RemovedRegionsPanel, config_region_names
-from .common import TaskWorker, install_excepthook, shutdown_worker
-from ..ui import (
-    ActionButton,
-    Card,
-    Category,
-    OutputLog,
-    PlotDock,
-    TopBar,
-    ZoomableImageView,
-    app_icon,
-    apply_theme,
-    icon,
-    resolved_mode,
-    set_windows_app_id,
-)
-from ..ui import settings as ui_settings
-from ..ui.table_model import DataFrameModel
+
+from .common import ERROR_HEADING
+from ..ui import DOCK_LABELS
 
 
 
@@ -170,11 +165,11 @@ class QcViewerWindow(QMainWindow):
         self._btn_reload.clicked.connect(self._reload)
         self._top_bar.add_right(self._btn_reload)
 
-        self._top_bar.add_right(make_topbar_help_button(self, topic_id="qc_overview"))
+        self._top_bar.add_right(topbar_help_button("qc_overview", self))
 
         self._btn_theme = QToolButton()
         self._btn_theme.setIcon(
-            icon("theme_dark" if resolved_mode() == "light" else "theme_light")
+            theme_toggle_icon()
         )
         self._btn_theme.setIconSize(QSize(18, 18))
         self._btn_theme.setAutoRaise(True)
@@ -288,7 +283,7 @@ class QcViewerWindow(QMainWindow):
         # Right: PlotDock
         self._log = OutputLog()
         self._err_log = OutputLog()
-        self._plot_dock = PlotDock(self._log, self._err_log)
+        self._plot_dock = PlotDock(self._log, self._err_log, labels=DOCK_LABELS)
         self._plot_dock.setMinimumWidth(520)
         splitter.addWidget(self._plot_dock)
 
@@ -709,16 +704,7 @@ class QcViewerWindow(QMainWindow):
         self._log.append_line(f"[qc] wrote {path}")
 
     def _toggle_theme(self) -> None:
-        app = QApplication.instance()
-        if app is None:
-            return
-        new_mode = "dark" if resolved_mode() == "light" else "light"
-        apply_theme(app, mode=new_mode)
-        ui_settings.set_value("theme", new_mode)
-        self._btn_theme.setIcon(
-            icon("theme_dark" if resolved_mode() == "light" else "theme_light")
-        )
-        self._apply_text_styles()
+        toggle_theme(button=self._btn_theme, then=self._apply_text_styles)
 
     # ==================================================================
     # Shutdown
@@ -772,18 +758,18 @@ def _scalar(value) -> float:
 # ---------------------------------------------------------------------------
 
 def main() -> int:
-    set_windows_app_id()
     app = QApplication.instance() or QApplication(sys.argv)
     # Wayland uses the desktop-file name as the app id for taskbar icons;
     # setWindowIcon covers X11/Windows/macOS and window title bars.
     app.setDesktopFileName("pytrack-qc")
-    app.setWindowIcon(app_icon())
+    # The badge on every window, and on Windows the taskbar's identity.
+    configure_identity(app)
     mode = ui_settings.get("theme", "auto")
     apply_theme(app, mode=mode)
 
     initial = sys.argv[1] if len(sys.argv) > 1 else None
     win = QcViewerWindow(initial_project=initial)
-    install_excepthook(win, win._log_issue)
+    install_excepthook(win._log_issue, owner=win, message=ERROR_HEADING)
     win.show()
     return app.exec()
 

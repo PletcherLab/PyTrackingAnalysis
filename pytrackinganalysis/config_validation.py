@@ -23,8 +23,9 @@ from pathlib import PurePosixPath, PureWindowsPath
 
 import yaml
 
+from labkit import about as about_mod
+
 from . import Parameters
-from . import about as about_mod
 
 #: Mirrors :data:`layout.DATA_FOLDER_KEY` (ADR-0018); not imported, because
 #: layout imports the project module and this one is imported by the loader.

@@ -30,7 +30,9 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from ..ui import Category, category_color, icon
+from labkit.ui.icons import icon
+from labkit.ui.theme import Category, category_color
+from .. import ui as _pytrack_ui  # noqa: F401 - pyTrack's choices for the kit
 from .actions import ACTIONS, Action, ParamSpec
 
 
@@ -155,7 +157,7 @@ class Inspector(QWidget):
         self._current_index = index
         self._current_action = action
 
-        # Background comes from the app-wide theme QSS (ui/theme.py); only
+        # Background comes from the app-wide theme QSS (script_editor_rules in ui/__init__.py); only
         # the per-category accent is set here.
         self._header.setStyleSheet(
             f"QWidget#PtrackInspectorHeader {{"

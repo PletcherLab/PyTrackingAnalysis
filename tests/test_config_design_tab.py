@@ -13,7 +13,7 @@ from PyQt6.QtWidgets import (
     QTableWidgetItem,
 )
 
-from pytrackinganalysis.ui import Card
+from labkit.ui.widgets import Card
 
 from test_about_section import (  # noqa: F401  (fixtures)
     FLY,

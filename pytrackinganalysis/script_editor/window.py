@@ -29,9 +29,13 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from labkit.ui.icons import icon
+from labkit.ui.theme import Category, apply_theme, resolved_mode, theme_toggle_icon
+from labkit.ui.widgets import ActionButton, TopBar
+
 from .. import APP_NAME, layout
-from ..help import make_topbar_help_button
-from ..ui import ActionButton, Category, TopBar, apply_theme, icon, resolved_mode
+from ..help import topbar_help_button
+from .. import ui as _pytrack_ui  # noqa: F401 - pyTrack's choices for the kit
 from .actions import ACTIONS, validation_issues
 from .project_actions import PROJECT_ACTIONS, project_validation_issues
 from .canvas import Canvas
@@ -149,12 +153,12 @@ class ScriptEditorWindow(QMainWindow):
             self._top_bar.add_right(self._level_combo)
         self._top_bar.add_right(self._build_script_switcher())
         self._top_bar.add_right(
-            make_topbar_help_button(self, topic_id="scripts_overview")
+            topbar_help_button("scripts_overview", self)
         )
 
         self._btn_theme = QToolButton()
         self._btn_theme.setIcon(
-            icon("theme_dark" if resolved_mode() == "light" else "theme_light")
+            theme_toggle_icon()
         )
         self._btn_theme.setIconSize(QSize(18, 18))
         self._btn_theme.setAutoRaise(True)
@@ -536,6 +540,4 @@ class ScriptEditorWindow(QMainWindow):
             return
         new_mode = "dark" if resolved_mode() == "light" else "light"
         apply_theme(app, mode=new_mode)
-        self._btn_theme.setIcon(
-            icon("theme_dark" if resolved_mode() == "light" else "theme_light")
-        )
+        self._btn_theme.setIcon(theme_toggle_icon())

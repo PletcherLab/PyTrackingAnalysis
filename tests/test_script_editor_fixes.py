@@ -154,7 +154,7 @@ def test_saving_into_a_config_without_a_scripts_block_appends_it(tmp_path):
 
 
 def test_save_goes_through_the_atomic_write_helper(tmp_path, monkeypatch):
-    from pytrackinganalysis import io_utils
+    from labkit import io_utils
 
     path = tmp_path / "tracking_config.yaml"
     path.write_text(COMMENTED_CONFIG, encoding="utf-8")
@@ -171,7 +171,7 @@ def test_save_goes_through_the_atomic_write_helper(tmp_path, monkeypatch):
 
 def test_an_interrupted_save_leaves_the_original_config_intact(tmp_path, monkeypatch):
     """The old truncate-then-write left an unparseable stub and no backup."""
-    from pytrackinganalysis import io_utils
+    from labkit import io_utils
 
     path = tmp_path / "tracking_config.yaml"
     path.write_text(COMMENTED_CONFIG, encoding="utf-8")

@@ -24,13 +24,32 @@ except PackageNotFoundError:
 
 # The app's signature, as the Lab Hub shows it on this app's card: the name
 # people read, and a badge of one Font Awesome glyph in white on a rounded
-# square of the app's colour (drawn by ui/icons.py). labapp.toml states the
+# square of the app's colour (drawn by labkit.ui.icons). labapp.toml states the
 # same three, and tests/test_hub_and_widgets.py holds the two together.
 # APP_NAME is only ever *shown*: the package, the commands, the settings
 # folder and the desktop entries keep the names they have.
 APP_NAME = "pyTrack"
 APP_GLYPH = "fa5s.route"
 APP_COLOR = "#c026d3"
+
+# pyLabKit (../pyLabKit) is the shell pyTrack shares with the lab's other analysis
+# apps. It asks who the running app is here, and nowhere else: the badge, the widgets'
+# object names (Ptrack*), the settings folder (~/.config/pytrackinganalysis) and the
+# Windows taskbar identity. labkit.appinfo imports only the standard library, so this
+# keeps the import light.
+from labkit import appinfo as _appinfo  # noqa: E402
+
+_appinfo.configure(
+    _appinfo.AppInfo(
+        name=APP_NAME,
+        package="pytrackinganalysis",
+        glyph=APP_GLYPH,
+        color=APP_COLOR,
+        object_prefix="Ptrack",
+        config_folder="pytrackinganalysis",
+        windows_app_id="PletcherLab.pyTrack",
+    )
+)
 
 # qtawesome (icons) and pyqtdarktheme both depend on qtpy, which by default
 # probes for PyQt5 first and only falls through to PyQt6 if no earlier binding

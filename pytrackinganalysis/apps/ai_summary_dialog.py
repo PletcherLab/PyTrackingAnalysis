@@ -22,11 +22,17 @@ from PyQt6.QtWidgets import (
     QVBoxLayout,
 )
 
-from ..ai import available_providers, model_catalog
+from labkit.ai import model_catalog
+
+from labkit.ui.icons import icon
+from labkit.ui.theme import Category
+from labkit.ui.widgets import ActionButton
+from labkit.ui import settings as ui_settings
+from labkit.worker import TaskWorker, shutdown_worker
+
+from ..ai import available_providers
 from ..help import HelpButton
-from ..ui import ActionButton, Category, icon
-from ..ui import settings as ui_settings
-from .common import TaskWorker, shutdown_worker
+from .. import ui as _pytrack_ui  # noqa: F401 - pyTrack's choices for the kit
 
 
 class AiSummaryDialog(QDialog):

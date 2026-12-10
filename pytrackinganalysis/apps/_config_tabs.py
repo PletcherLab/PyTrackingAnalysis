@@ -17,7 +17,7 @@ from collections.abc import Mapping
 from pathlib import Path
 
 import yaml
-from PyQt6.QtCore import QEvent, QObject, Qt, pyqtSignal
+from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtGui import QFont
 from PyQt6.QtWidgets import (
     QAbstractItemView,
@@ -42,12 +42,16 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from labkit import about as about_mod
+from labkit.description.design_tables import ColumnShares, fit_rows
+from labkit.ui.theme import Category
+from labkit.ui.widgets import ActionButton, Card
+
 from .. import Parameters as _ParametersMod
-from .. import about as about_mod
 from .. import experiment_types as _et
 from .. import removals
 from ..help import HelpButton
-from ..ui import ActionButton, Card, Category
+from .. import ui as _pytrack_ui  # noqa: F401 - pyTrack's choices for the kit
 from ._hypotheses import HypothesesEditor
 
 
@@ -220,46 +224,6 @@ def _kind_combo(kind: str) -> QComboBox:
     combo.setToolTip("What kind of variable this factor is "
                      "(about.factors.<factor>.kind)")
     return combo
-
-
-def fit_rows(table: QTableWidget, min_row: int = 0) -> None:
-    """Size *table* to its rows, so the page scrolls rather than the table. A
-    row is at least *min_row* pixels tall. (After pyEggAnalysis
-    ``apps/config_tabs.py`` ``fit_rows``.)"""
-    table.resizeRowsToContents()
-    for r in range(table.rowCount()):
-        if table.rowHeight(r) < min_row:
-            table.setRowHeight(r, min_row)
-    rows = sum(table.rowHeight(r) for r in range(table.rowCount()))
-    spare = 0 if table.rowCount() else 24
-    table.setFixedHeight(table.horizontalHeader().sizeHint().height() + rows
-                         + spare + 2 * table.frameWidth())
-
-
-class ColumnShares(QObject):
-    """Keep *table*'s columns at fixed shares of its width, as pyflic's tables
-    do (after pyflic ``base/experiment_editor.py`` ``_ColumnShares``, through
-    pyEggAnalysis). A person may drag a column; the next resize shares them
-    out again."""
-
-    def __init__(self, table: QTableWidget, shares: tuple[float, ...]) -> None:
-        super().__init__(table)
-        self._table, self._shares = table, shares
-        header = table.horizontalHeader()
-        for column in range(len(shares)):
-            header.setSectionResizeMode(column, QHeaderView.ResizeMode.Interactive)
-        header.setStretchLastSection(True)
-        table.viewport().installEventFilter(self)
-
-    def eventFilter(self, watched, event) -> bool:
-        if event.type() == QEvent.Type.Resize:
-            self.apply()
-        return False
-
-    def apply(self) -> None:
-        width, total = self._table.viewport().width(), sum(self._shares)
-        for column, share in enumerate(self._shares[:-1]):
-            self._table.setColumnWidth(column, int(width * share / total))
 
 
 class GlobalTab(QWidget):

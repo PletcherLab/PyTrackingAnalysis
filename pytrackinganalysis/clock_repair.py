@@ -61,7 +61,7 @@ import numpy as np
 import pandas as pd
 from natsort import natsorted
 
-from .io_utils import atomic_write_text
+from labkit.io_utils import atomic_write_text
 
 HOUR_MS = 3_600_000.0
 

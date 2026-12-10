@@ -1,35 +1,48 @@
 """AI-assisted functions — today, the AI Summary (see CONTEXT.md, ADR-0004).
 
-A deliberately small provider layer: :class:`AISummarizer` subclasses talk to
-the official Anthropic / OpenAI SDKs directly. No agent frameworks, no tool
-use, no streaming — one request in (report text + figure images), one page of
-prose out.
+The provider layer is pyLabKit's (:mod:`labkit.ai`, in ``../pyLabKit``): the
+Anthropic and OpenAI providers, presence-gated keys read from the environment and
+``~/.config/pytrackinganalysis/.env``, and the cached model lists
+(:mod:`labkit.ai.model_catalog`). One request in (report text + figure images), one
+page of prose out. What stays here is pyTrack's own: the payload a summary is
+written from (:mod:`.payload`), the narrative's Markdown copy (:mod:`.narrative`),
+and the prompts, which the experiment types hold.
 
-Public surface::
+pyTrack's names for the layer, as its callers have always used them::
 
-    available_providers()          -> the summarizer classes with a key present
-    get_summarizer("anthropic")    -> a ready AISummarizer (or AISummaryError)
-    build_payload(experiment)      -> the SummaryPayload a summarizer consumes
+    available_providers()          -> the provider classes with a key present
+    get_summarizer("anthropic")    -> a ready provider (or AISummaryError)
+    build_payload(experiment)      -> the SummaryPayload a summary is written from
 """
 
 from __future__ import annotations
 
-from .anthropic_provider import AnthropicSummarizer
-from .base import AISummaryError, AISummarizer, load_api_env
-from .openai_provider import OpenAISummarizer
-from .payload import SummaryPayload, build_payload
-
-#: Registration order is presentation order in the UI.
-PROVIDERS: tuple[type[AISummarizer], ...] = (
-    AnthropicSummarizer,
-    OpenAISummarizer,
+from labkit.ai import (
+    PROVIDERS,
+    AnthropicProvider,
+    OpenAIProvider,
+    Provider,
+    ProviderError,
+    available_providers,
+    get_provider,
+    load_api_env,
 )
 
+from .payload import SummaryPayload, build_payload
+
+#: A summary could not be written (no key, a provider's error, a refusal). Callers
+#: say it and carry on: a report is never blocked by it (ADR-0004).
+AISummaryError = ProviderError
+#: One provider's way of writing an AI Summary.
+AISummarizer = Provider
+#: A ready provider for a name (``"anthropic"``, ``"openai"``).
+get_summarizer = get_provider
+
 __all__ = [
-    "AISummaryError",
     "AISummarizer",
-    "AnthropicSummarizer",
-    "OpenAISummarizer",
+    "AISummaryError",
+    "AnthropicProvider",
+    "OpenAIProvider",
     "PROVIDERS",
     "SummaryPayload",
     "available_providers",
@@ -37,19 +50,3 @@ __all__ = [
     "get_summarizer",
     "load_api_env",
 ]
-
-
-def available_providers() -> list[type[AISummarizer]]:
-    """The providers whose API key is present (see ADR-0004: presence-gated —
-    validity is only discovered when a summary is actually requested)."""
-    return [provider for provider in PROVIDERS if provider.is_available()]
-
-
-def get_summarizer(provider_name: str, model: str | None = None) -> AISummarizer:
-    """A ready summarizer for *provider_name*, or raise AISummaryError."""
-    for provider in PROVIDERS:
-        if provider.provider_name == provider_name:
-            return provider(model=model)
-    known = ", ".join(p.provider_name for p in PROVIDERS)
-    raise AISummaryError(
-        f"Unknown AI provider '{provider_name}'. Known providers: {known}.")

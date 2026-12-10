@@ -12,7 +12,6 @@ import json
 import os
 from pathlib import Path
 
-import pandas as pd
 import pytest
 import yaml
 
@@ -26,7 +25,7 @@ import matplotlib  # noqa: E402
 matplotlib.use("Agg")
 
 import matplotlib.pyplot as plt  # noqa: E402
-from PyQt6.QtCore import QCoreApplication, QEvent, QModelIndex, QPoint  # noqa: E402
+from PyQt6.QtCore import QCoreApplication, QEvent  # noqa: E402
 from PyQt6.QtGui import QPixmap  # noqa: E402
 from PyQt6.QtWidgets import QApplication, QMessageBox  # noqa: E402
 
@@ -129,7 +128,7 @@ def test_clear_plots_prunes_the_artifact_mapping(hub, png):
 
 def test_add_artifact_tab_tolerates_a_stale_wrapper(hub, png):
     """Defence in depth: a dead entry must not raise out of a queued slot."""
-    from pytrackinganalysis.ui import ZoomableTextView
+    from labkit.ui.zoom import ZoomableTextView
 
     dead = ZoomableTextView(png)
     dead.deleteLater()
@@ -149,44 +148,21 @@ def test_an_existing_artifact_tab_is_reused_not_duplicated(hub, png):
 
 
 # --------------------------------------------------------------------------
-# U3 — interactive figures were never closed
+# The dock speaks pyTrack's words (its machinery is pyLabKit's, tested there)
 # --------------------------------------------------------------------------
 
 @pytest.fixture
 def dock(qapp):
-    from pytrackinganalysis.ui import OutputLog, PlotDock
+    from labkit.ui.widgets import OutputLog, PlotDock
+
+    from pytrackinganalysis.ui import DOCK_LABELS
 
     plt.close("all")
-    widget = PlotDock(OutputLog(), OutputLog())
+    widget = PlotDock(OutputLog(), OutputLog(), labels=DOCK_LABELS)
     yield widget
     widget.deleteLater()
     flush_deletions()
     plt.close("all")
-
-
-def test_closing_an_interactive_tab_closes_its_figure(dock):
-    fig = plt.figure()
-    fig.add_subplot(111).plot([0, 1], [0, 1])
-    dock.add_figure("Live", fig, interactive=True)
-    assert plt.get_fignums(), "the figure should still be open while the tab is"
-
-    dock._on_close(dock.count() - 1)
-    flush_deletions()
-
-    assert plt.get_fignums() == [], "interactive figures accumulated forever"
-
-
-def test_clear_figures_closes_interactive_figures(dock):
-    for _ in range(3):
-        fig = plt.figure()
-        fig.add_subplot(111).plot([0, 1], [1, 0])
-        dock.add_figure("Live", fig, interactive=True)
-    assert len(plt.get_fignums()) == 3
-
-    dock.clear_figures()
-    flush_deletions()
-
-    assert plt.get_fignums() == []
 
 
 def test_the_dock_has_a_clear_button_per_thing_that_accumulates(dock):
@@ -196,61 +172,6 @@ def test_the_dock_has_a_clear_button_per_thing_that_accumulates(dock):
 
     labels = [b.text() for b in dock.cornerWidget().findChildren(QToolButton)]
     assert labels == ["Clear Analysis Tabs", "Clear Output", "Clear Errors"]
-
-
-def test_clearing_output_and_errors_empties_only_its_own_log(dock):
-    out, err = dock.widget(0), dock.widget(1)
-    out.append_line("kept until cleared")
-    err.append_line("FAILED: boom")
-
-    dock.clear_output()
-    assert out.toPlainText() == ""
-    assert "boom" in err.toPlainText()
-
-    dock.clear_errors()
-    assert err.toPlainText() == ""
-
-
-def test_clearing_errors_drops_the_unseen_badge(dock):
-    """The count badge means "unread issues"; with the tab emptied there are
-    none left to read."""
-    dock.setCurrentIndex(0)                      # Errors not visible
-    dock.widget(1).append_line("FAILED: boom")
-    assert dock.tabText(1) == "Errors (1)"
-
-    dock.clear_errors()
-    assert dock.tabText(1) == "Errors"
-
-
-def test_a_cleared_log_does_not_rerender_a_partial_line(dock):
-    """``append_stream`` rewrites the block holding a partial line; after a
-    clear that block is gone, so the pending text must be dropped with it."""
-    out = dock.widget(0)
-    out.append_stream("half a line")
-    dock.clear_output()
-
-    out.append_stream(" and the rest\n")
-    assert out.toPlainText().strip() == "and the rest"
-
-
-def test_a_static_figure_is_closed_immediately(dock):
-    fig = plt.figure()
-    fig.add_subplot(111).plot([0, 1], [0, 1])
-    dock.add_figure("Static", fig, interactive=False)
-    assert plt.get_fignums() == []
-
-
-def test_a_savefig_failure_still_closes_the_figure(dock):
-    fig = plt.figure()
-
-    def _boom(*_args, **_kwargs):
-        raise RuntimeError("disk full")
-
-    fig.savefig = _boom  # type: ignore[method-assign]
-    with pytest.raises(RuntimeError):
-        dock.add_figure("Doomed", fig, interactive=False)
-
-    assert plt.get_fignums() == [], "a failed savefig leaked the figure"
 
 
 # --------------------------------------------------------------------------
@@ -296,21 +217,10 @@ def test_qc_png_tabs_for_different_files_still_coexist(qc_window, png, tmp_path)
 # U5 — closing a window mid-load destroyed a running QThread
 # --------------------------------------------------------------------------
 
-def test_shutdown_worker_waits_for_a_running_thread(qapp):
-    import time
-
-    from pytrackinganalysis.apps.common import TaskWorker, shutdown_worker
-
-    worker = TaskWorker("slow", lambda: time.sleep(0.2) or "done")
-    worker.start()
-    assert shutdown_worker(worker) is True
-    assert not worker.isRunning(), "the thread was still running after the wait"
-
-
 def test_closing_the_qc_viewer_waits_for_the_loader(qc_window):
     import time
 
-    from pytrackinganalysis.apps.common import TaskWorker
+    from labkit.worker import TaskWorker
 
     worker = TaskWorker("Load experiment", lambda: time.sleep(0.2) or "ok")
     qc_window._loader = worker
@@ -325,7 +235,7 @@ def test_closing_the_qc_viewer_waits_for_the_loader(qc_window):
 def test_closing_the_hub_waits_for_a_running_task(hub, no_dialogs, monkeypatch):
     import time
 
-    from pytrackinganalysis.apps.common import TaskWorker
+    from labkit.worker import TaskWorker
 
     monkeypatch.setattr(
         QMessageBox, "question",
@@ -456,102 +366,15 @@ def test_plot_rendering_is_dispatched_to_the_worker(hub, qapp):
     assert plt.get_fignums() == []
 
 
-def test_overlapping_captures_restore_plt_show(qapp):
-    """The naive save/restore pair left plt.show pointing at a dead capture."""
-    from pytrackinganalysis.apps.common import capture_figures
-
-    pristine = plt.show
-    with capture_figures() as outer:
-        with capture_figures() as inner:
-            fig = plt.figure()
-            plt.show()
-            assert inner and not outer
-        plt.show()
-        assert len(outer) == 1
-    plt.close(fig)
-
-    assert plt.show is pristine
-
-
-def test_a_capture_in_another_thread_does_not_steal_figures(qapp):
-    import threading
-
-    from pytrackinganalysis.apps.common import capture_figures
-
-    pristine = plt.show
-    started = threading.Event()
-    release = threading.Event()
-
-    def _hold():
-        with capture_figures():
-            started.set()
-            release.wait(5)
-
-    thread = threading.Thread(target=_hold)
-    thread.start()
-    started.wait(5)
-    try:
-        with capture_figures() as mine:
-            fig = plt.figure()
-            plt.show()
-        assert len(mine) == 1
-        plt.close(fig)
-    finally:
-        release.set()
-        thread.join(5)
-
-    assert plt.show is pristine, "plt.show was left corrupted"
-
-
 # --------------------------------------------------------------------------
-# U9 — table model parent handling
+# U9 — pyTrack's settings live in its own folder, wherever the config home is
 # --------------------------------------------------------------------------
-
-def test_row_and_column_count_are_zero_for_a_valid_parent(qapp):
-    """Every cell used to claim len(df) children."""
-    from pytrackinganalysis.ui.table_model import DataFrameModel
-
-    model = DataFrameModel(pd.DataFrame({"Tracker": ["a", "b"], "HighQuality": [0.9, 0.5]}))
-    cell = model.index(0, 0)
-
-    assert model.rowCount(QModelIndex()) == 2
-    assert model.columnCount(QModelIndex()) == 2
-    assert model.rowCount(cell) == 0
-    assert model.columnCount(cell) == 0
-
-
-def test_recursive_filtering_reports_the_real_row_count(qapp):
-    from PyQt6.QtCore import QSortFilterProxyModel
-
-    from pytrackinganalysis.ui.table_model import DataFrameModel
-
-    model = DataFrameModel(pd.DataFrame({"Tracker": ["T_1", "T_2"], "HighQuality": [0.9, 0.5]}))
-    proxy = QSortFilterProxyModel()
-    proxy.setRecursiveFilteringEnabled(True)
-    proxy.setSourceModel(model)
-    proxy.setFilterKeyColumn(0)
-    proxy.setFilterFixedString("T_1")
-
-    assert proxy.rowCount() == 1, "recursive filtering double-counted the rows"
-
-
-# --------------------------------------------------------------------------
-# U9 — settings must survive an interrupted write
-# --------------------------------------------------------------------------
-
-@pytest.fixture
-def settings(tmp_path, monkeypatch):
-    from pytrackinganalysis.ui import settings as ui_settings
-
-    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
-    return ui_settings
-
 
 def test_settings_follow_the_config_home_whenever_it_is_set(tmp_path, monkeypatch):
     """The location was fixed when the module was first imported, so a test
     that pointed XDG_CONFIG_HOME elsewhere afterwards still wrote its
     temporary folders into the user's real recent-project list."""
-    from pytrackinganalysis.ui import settings as ui_settings
+    from labkit.ui import settings as ui_settings
 
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "late"))
     ui_settings.add_recent_project(tmp_path / "proj")
@@ -564,7 +387,7 @@ def test_settings_follow_the_config_home_whenever_it_is_set(tmp_path, monkeypatc
 def test_an_empty_config_home_counts_as_unset(monkeypatch):
     from pathlib import Path
 
-    from pytrackinganalysis.ui import settings as ui_settings
+    from labkit.ui import settings as ui_settings
 
     monkeypatch.setenv("XDG_CONFIG_HOME", "")
     monkeypatch.setenv("HOME", "/nonexistent-home")
@@ -578,10 +401,11 @@ def test_an_empty_or_relative_config_home_is_ignored_everywhere(
     """The XDG spec ignores an empty or relative XDG_CONFIG_HOME. The AI
     model cache and the AI keys' .env read it raw, so they landed under
     whatever folder the app was started from. (pyFLIC's rule, carried
-    2026-12-10.)"""
-    from pytrackinganalysis.ai import base as ai_base
-    from pytrackinganalysis.ai import model_catalog
-    from pytrackinganalysis.ui import settings as ui_settings
+    2026-12-10; the folder is now pyLabKit's ``appinfo.config_dir``, and
+    pyTrack's is ``pytrackinganalysis``.)"""
+    from labkit.ai import base as ai_base
+    from labkit.ai import model_catalog
+    from labkit.ui import settings as ui_settings
 
     home = tmp_path / "home"
     start = tmp_path / "start"
@@ -597,7 +421,7 @@ def test_an_empty_or_relative_config_home_is_ignored_everywhere(
     assert ui_settings.config_file() == folder / "ui.json"
     assert model_catalog.cache_file() == folder / "ai_models.json"
 
-    monkeypatch.setattr(ai_base, "_env_loaded", False)
+    monkeypatch.setattr(ai_base, "_loaded", set())
     try:
         ai_base.load_api_env()
         assert os.environ.get("PYTRACK_XDG_PROBE") == "home"
@@ -609,88 +433,15 @@ def test_the_suite_never_writes_the_real_settings():
     """conftest points every test at a folder of its own."""
     from pathlib import Path
 
-    from pytrackinganalysis.ui import settings as ui_settings
+    from labkit.ui import settings as ui_settings
 
     real = Path.home() / ".config" / "pytrackinganalysis"
     assert real not in ui_settings.config_file().parents
 
 
-def test_settings_round_trip(settings):
-    settings.set_value("theme", "dark")
-    settings.add_recent_project("/tmp/project-a")
-
-    loaded = settings.load()
-    assert loaded["theme"] == "dark"
-    assert loaded["recent_projects"] == [str(os.path.abspath("/tmp/project-a"))]
-
-
-def test_an_interrupted_save_leaves_the_previous_settings_intact(settings, monkeypatch):
-    """A truncating write left '{"theme": "da' on disk and lost everything."""
-    settings.set_value("theme", "dark")
-    for i in range(8):
-        settings.add_recent_project(f"/tmp/project-{i}")
-    good = settings.load()
-
-    def _boom(*_args, **_kwargs):
-        raise OSError("no space left on device")
-
-    monkeypatch.setattr(settings.json, "dumps", _boom)
-    settings.set_value("theme", "light")  # swallowed, as before
-
-    assert settings.load() == good, "an interrupted write destroyed the settings"
-    assert json.loads(settings.config_file().read_text())["theme"] == "dark"
-
-
-def test_a_failed_save_leaves_no_temp_files_behind(settings, monkeypatch):
-    settings.set_value("theme", "dark")
-
-    monkeypatch.setattr(
-        settings.json, "dumps",
-        lambda *a, **k: (_ for _ in ()).throw(OSError("boom")),
-    )
-    settings.set_value("theme", "light")
-
-    leftovers = [p.name for p in settings.config_dir().iterdir() if p.name != "ui.json"]
-    assert leftovers == []
-
-
 # --------------------------------------------------------------------------
 # U9 — assorted smaller items
 # --------------------------------------------------------------------------
-
-def test_zoom_anchoring_below_100_percent(qapp, png):
-    """max(1.0, zoom) clamped the denominator, breaking the anchor when zoomed out."""
-    from pytrackinganalysis.ui.zoom import ZoomableImageView
-
-    view = ZoomableImageView(png)
-    view._zoom = 0.25
-    view._fit = False
-    scroll = view._scroll
-    scroll.horizontalScrollBar().setRange(0, 10_000)
-    scroll.verticalScrollBar().setRange(0, 10_000)
-    scroll.horizontalScrollBar().setValue(400)
-    scroll.verticalScrollBar().setValue(400)
-    anchor = QPoint(100, 100)
-
-    # The image point under the cursor, computed the way zoom_by must.
-    expected_x = (400 + anchor.x()) / 0.25
-    view.zoom_by(2.0, anchor=anchor)
-
-    assert view._zoom == pytest.approx(0.5)
-    assert scroll.horizontalScrollBar().value() == pytest.approx(
-        int(expected_x * view._zoom - anchor.x()), abs=1
-    )
-    view.deleteLater()
-
-
-def test_desktop_exec_quotes_paths_with_spaces():
-    from pytrackinganalysis.install_desktop import _exec_arg
-
-    assert _exec_arg("/home/dr who/My Venv/bin/pytrack-hub") == \
-        '"/home/dr who/My Venv/bin/pytrack-hub"'
-    assert _exec_arg("/usr/local/bin/pytrack-hub") == "/usr/local/bin/pytrack-hub"
-    assert _exec_arg('/opt/a"b/pytrack-hub') == '"/opt/a\\"b/pytrack-hub"'
-
 
 def test_every_app_id_gets_a_desktop_entry():
     """Each app registers its ID with the desktop portal; an ID with no
@@ -706,7 +457,7 @@ def test_every_app_id_gets_a_desktop_entry():
            for m in re.findall(r'setDesktopFileName\("([^"]+)"\)',
                                path.read_text(encoding="utf-8"))}
     assert ids >= {"pytrack-hub", "pytrack-plots"}
-    assert ids <= {cmd for cmd, _name, _comment in install_desktop._APPS}
+    assert ids <= {entry.command for entry in install_desktop.ENTRIES}
 
 
 def test_desktop_entries_show_the_apps_name_and_keep_their_identifiers():
@@ -714,65 +465,11 @@ def test_desktop_entries_show_the_apps_name_and_keep_their_identifiers():
     icon's file name are what the desktop matches a window by, so they stay."""
     from pytrackinganalysis import install_desktop
 
-    assert install_desktop._APPS and all(
-        name.startswith("pyTrack ") for _cmd, name, _comment in install_desktop._APPS)
-    assert [cmd for cmd, _name, _comment in install_desktop._APPS] == [
+    assert install_desktop.ENTRIES and all(
+        entry.name.startswith("pyTrack ") for entry in install_desktop.ENTRIES)
+    assert [entry.command for entry in install_desktop.ENTRIES] == [
         "pytrack-hub", "pytrack-config", "pytrack-qc", "pytrack-plots"]
-    assert install_desktop._ICON_NAME == "pytrackinganalysis"
-
-
-def test_gui_environment_strips_ibus_module_overrides(monkeypatch):
-    import os
-
-    from pytrackinganalysis.gui_env import sanitize_input_method_environment
-
-    monkeypatch.setenv("QT_IM_MODULE", "ibus")
-    monkeypatch.setenv("GTK_IM_MODULE", "ibus")
-    monkeypatch.setenv("XMODIFIERS", "@im=ibus")
-
-    sanitize_input_method_environment()
-
-    assert "QT_IM_MODULE" not in os.environ
-    assert "GTK_IM_MODULE" not in os.environ
-    assert os.environ["XMODIFIERS"] == "@im=ibus"
-
-
-def test_worker_output_does_not_steal_main_thread_prints(qapp, capsys):
-    """redirect_stdout rebound sys.stdout process-wide from the worker thread."""
-    import threading
-
-    from pytrackinganalysis.apps.common import route_output
-
-    sink = []
-    started = threading.Event()
-    release = threading.Event()
-
-    class _Sink:
-        def write(self, text):
-            sink.append(text)
-            return len(text)
-
-        def flush(self):
-            pass
-
-    def _hold():
-        with route_output(_Sink()):
-            started.set()
-            print("from the worker")
-            release.wait(5)
-
-    thread = threading.Thread(target=_hold)
-    thread.start()
-    started.wait(5)
-    try:
-        print("from the main thread")
-    finally:
-        release.set()
-        thread.join(5)
-
-    assert "from the worker" in "".join(sink)
-    assert "from the main thread" not in "".join(sink)
-    assert "from the main thread" in capsys.readouterr().out
+    assert install_desktop.ICON_NAME == "pytrackinganalysis"
 
 
 def test_a_failed_task_shows_a_dialog(hub, no_dialogs):
@@ -899,7 +596,7 @@ def test_the_badge_is_the_glyph_in_white_on_a_rounded_square_of_the_apps_colour(
     from PyQt6.QtGui import QColor
 
     from pytrackinganalysis import APP_COLOR
-    from pytrackinganalysis.ui.icons import render_app_badge
+    from labkit.ui.icons import render_app_badge
 
     badge = render_app_badge(size)
     assert (badge.width(), badge.height()) == (size, size)
@@ -929,18 +626,6 @@ def test_the_badge_is_the_glyph_in_white_on_a_rounded_square_of_the_apps_colour(
         assert _rgb(image, size // 2, size // 2) == (255, 255, 255)
 
 
-def test_the_app_icon_holds_the_badge_at_every_size(qapp):
-    from pytrackinganalysis.ui import app_icon
-    from pytrackinganalysis.ui.icons import render_app_badge
-
-    icon = app_icon()
-    assert not icon.isNull()
-    assert sorted(size.width() for size in icon.availableSizes()) == [
-        16, 24, 32, 48, 64, 128, 256]
-    for size in icon.availableSizes():
-        assert icon.pixmap(size, 1.0).toImage() == render_app_badge(size.width()).toImage()
-
-
 def test_the_hub_opens_under_the_badge(qapp, no_dialogs, monkeypatch):
     """``main()`` gives the application the badge, so the Hub's window — and
     every dialog it opens — carries it in its title bar and the taskbar."""
@@ -950,7 +635,7 @@ def test_the_hub_opens_under_the_badge(qapp, no_dialogs, monkeypatch):
     from PyQt6.QtGui import QIcon
 
     from pytrackinganalysis.apps import hub as hub_module
-    from pytrackinganalysis.ui.icons import render_app_badge
+    from labkit.ui.icons import render_app_badge
 
     opened = []
     monkeypatch.setattr(hub_module.HubWindow, "show", lambda self: opened.append(self))
@@ -1033,7 +718,7 @@ def test_the_hub_has_no_bar_of_its_own_and_keeps_help_and_theme_in_the_clear_row
     from PyQt6.QtCore import Qt
     from PyQt6.QtWidgets import QLabel
 
-    from pytrackinganalysis.ui import TopBar
+    from labkit.ui.widgets import TopBar
 
     hub.resize(1350, 860)
     hub.show()
@@ -1071,39 +756,44 @@ def test_the_hub_has_no_bar_of_its_own_and_keeps_help_and_theme_in_the_clear_row
 def test_help_and_the_theme_toggle_do_in_the_clear_row_what_they_did_in_the_bar(
         hub, monkeypatch):
     from pytrackinganalysis.apps import hub as hub_module
-    from pytrackinganalysis.ui import settings as ui_settings
+    from labkit.ui import settings as ui_settings
 
     def shown(button):
         return button.icon().pixmap(button.iconSize(), 1.0).toImage()
 
     # Help: the help browser, on the first topic, with the Hub as its parent.
     opened = []
-    monkeypatch.setattr(
-        hub_module, "open_getting_started",
-        lambda parent, *, topic_id: opened.append((parent, topic_id)))
+    monkeypatch.setattr(hub_module, "open_help", opened.append)
     hub._btn_help.click()
-    assert opened == [(hub, "getting_started")]
+    assert opened == ["getting_started"]
 
     # The theme toggle: the other theme is applied and remembered, and the
     # button turns from the moon into the sun. The application's real theme
-    # is left alone — every later test shares it.
-    theme = {"now": "light"}
-    monkeypatch.setattr(hub_module, "resolved_mode", lambda: theme["now"])
-    monkeypatch.setattr(hub_module, "apply_theme",
-                        lambda app, mode: theme.update(now=mode))
+    # is left alone — every later test shares it. (The toggle's body is
+    # labkit.ui.theme.toggle_theme.)
+    from labkit.ui import theme as kit_theme
+
+    applied = []
+
+    def fake_apply(app, mode):
+        applied.append(mode)
+        monkeypatch.setattr(kit_theme, "_resolved_mode", mode)
+
+    monkeypatch.setattr(kit_theme, "_resolved_mode", "light")
+    monkeypatch.setattr(kit_theme, "apply_theme", fake_apply)
     hub._retint_corner_buttons()
     moon = shown(hub._btn_theme)
     hub._btn_theme.click()
-    assert theme["now"] == "dark"
+    assert applied == ["dark"]
     assert ui_settings.get("theme") == "dark"
     assert shown(hub._btn_theme) != moon
     assert not hub._btn_help.icon().isNull()
 
 
 def test_every_program_takes_the_badge_and_the_windows_app_id():
-    """Every program that opens a window of its own sets the icon, and tells
-    Windows whose window it is before the application — let alone a window —
-    exists."""
+    """Every program that opens a window of its own gives the application the
+    badge and tells Windows whose window it is (``configure_identity``), once
+    the application exists and before any window does."""
     from pathlib import Path
 
     from pytrackinganalysis import apps
@@ -1116,9 +806,9 @@ def test_every_program_takes_the_badge_and_the_windows_app_id():
     assert set(programs) == {"hub", "config_editor", "qc_viewer", "plot_editor"}
     for name, source in programs.items():
         main = source[source.index("def main() -> int:"):]
-        assert "app.setWindowIcon(app_icon())" in main, name
-        assert "set_windows_app_id()" in main, name
-        assert main.index("set_windows_app_id()") < main.index("QApplication("), name
+        assert "configure_identity(app)" in main, name
+        assert (main.index("QApplication(") < main.index("configure_identity(app)")
+                < main.index("win = ")), name
 
 
 def test_the_windows_app_id_is_set_on_windows_only_and_never_raises(monkeypatch):
@@ -1128,7 +818,7 @@ def test_the_windows_app_id_is_set_on_windows_only_and_never_raises(monkeypatch)
     import sys
     from types import SimpleNamespace
 
-    from pytrackinganalysis.ui import icons
+    from labkit.ui import icons
 
     asked = []
     shell32 = SimpleNamespace(SetCurrentProcessExplicitAppUserModelID=asked.append)
@@ -1171,13 +861,11 @@ def test_the_manifest_states_the_same_signature():
 
 def test_a_pdf_report_names_the_app_by_its_official_name(tmp_path):
     """The PDF's Author is the shown name, pyTrack, not the package's name."""
-    from reportlab.platypus import Paragraph
-
+    from labkit import report
     from pytrackinganalysis import APP_NAME
-    from pytrackinganalysis.report.backends.reportlab_backend import _Doc
 
     path = tmp_path / "report.pdf"
-    _Doc(str(path), "A report").build([Paragraph("text")])
+    report.render(report.Report("A report").add(report.Paragraph("text")), str(path))
     data = path.read_bytes()
     assert APP_NAME == "pyTrack"
     assert b"/Author (pyTrack)" in data
@@ -1190,8 +878,8 @@ def test_a_pdf_report_names_the_app_by_its_official_name(tmp_path):
 
 def _report_files(folder, stem="Exp"):
     """A PDF stand-in and a real Markdown report with one linked figure."""
-    from pytrackinganalysis import report
-    from pytrackinganalysis.report import model as m
+    from labkit import report
+    from labkit.report import model as m
 
     pix = QPixmap(8, 8)
     pix.fill()
@@ -1213,7 +901,7 @@ def _tab_titles(hub):
 
 
 def test_open_report_tab_shows_the_markdown_and_resolves_images(hub, tmp_path):
-    from pytrackinganalysis.ui import ZoomableMarkdownView
+    from labkit.ui.zoom import ZoomableMarkdownView
 
     _pdf, md = _report_files(tmp_path)
     hub._open_report_tab(md)

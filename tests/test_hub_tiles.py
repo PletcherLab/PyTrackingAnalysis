@@ -487,7 +487,7 @@ def test_a_dimmed_tile_actually_paints_dimmed(hub):
 
     ## Lit again it wears the live surface, and dimmed the recessed one —
     ## the strip is one surface, not seven independently styled chips.
-    from pytrackinganalysis.apps._hub_tiles import chrome_colors
+    from labkit.ui.tiles import chrome_colors
 
     chrome = chrome_colors()
     assert f"background: {chrome['hover']}" in tile.styleSheet()
@@ -785,7 +785,7 @@ def test_cards_live_inside_panels_and_stay_functional(hub):
 
 def test_tile_summary_lines_are_hard_capped(hub):
     from pytrackinganalysis.apps._hub_tiles import StatusTile
-    from pytrackinganalysis.ui import Category
+    from labkit.ui.theme import Category
 
     regular = StatusTile("x", "X", "batch", Category.LOAD)
     for tile, cap in ((regular, 26),
@@ -802,7 +802,7 @@ def test_batch_card_title_wears_the_batch_tiles_color(hub):
     text, like the tile's title — rather than the theme's text color the
     other cards use (user feedback 2026-08-29). Dimmed, it mutes like the
     rest."""
-    from pytrackinganalysis.ui import Category, category_color
+    from labkit.ui.theme import Category, category_color
 
     blue = category_color(Category.LOAD)
     card = hub._cards["batch"]
@@ -876,7 +876,7 @@ def test_project_actions_use_three_columns(hub):
 def test_experiments_card_owns_the_experiment_actions(hub):
     """Section 2 holds the replicates table and every action that makes or
     configures an experiment; section 3 holds none of them."""
-    from pytrackinganalysis.ui.widgets import ActionButton
+    from labkit.ui.widgets import ActionButton
 
     grid = hub._experiments_actions_grid
     assert grid.columnCount() == 3
@@ -896,7 +896,7 @@ def test_experiments_card_owns_the_experiment_actions(hub):
 def test_experiment_actions_wait_for_a_project(hub, qapp, tmp_path):  # noqa: F811
     """Every replicate action inherits the design from project.yaml, so none
     of them is offered until there is a Project to inherit from."""
-    from pytrackinganalysis.ui.widgets import ActionButton
+    from labkit.ui.widgets import ActionButton
 
     buttons = {b.text(): b for b in
                hub._cards["experiments"].findChildren(ActionButton)}
@@ -1435,7 +1435,7 @@ def test_one_load_action_and_no_reload(hub, qapp, tmp_path, monkeypatch):  # noq
 def test_create_load_offers_the_three_ways_into_a_project(hub):
     """One button per scenario: the Project exists, it does not exist yet, or
     its directory does but its project.yaml does not — plus the editor."""
-    from pytrackinganalysis.ui.widgets import ActionButton
+    from labkit.ui.widgets import ActionButton
 
     grid = hub._create_load_grid
     assert grid.columnCount() == 2
@@ -1646,8 +1646,8 @@ def test_project_panel_headers_are_distinct(hub):
 
 
 def test_project_panel_uses_one_project_theme(hub):
-    from pytrackinganalysis.ui import Category
-    from pytrackinganalysis.ui.widgets import ActionButton
+    from labkit.ui.theme import Category
+    from labkit.ui.widgets import ActionButton
 
     for key in ("project", "experiments", "projectview"):
         assert hub._cards[key]._category == Category.NEUTRAL
@@ -2277,7 +2277,7 @@ def test_the_tools_panel_is_gone_and_validate_moved_to_the_project(hub):
     """Tools held three actions: one was folder-opening the file manager does
     better, one now happens on close, and Validate YAMLs is Project work — so
     it lives with the Project it validates."""
-    from pytrackinganalysis.ui.widgets import ActionButton
+    from labkit.ui.widgets import ActionButton
 
     assert "tools" not in hub._cards and "tools" not in hub._tiles
     assert not hasattr(hub, "_open_folder")
@@ -2372,8 +2372,8 @@ def test_panel_opens_tall_enough_for_cards_rebuilt_while_closed(hub, qapp):  # n
     defers geometry updates for hidden widgets, so the panel used to reopen at
     its pre-rebuild height with a scrollbar — it must fit all four buttons."""
     from pytrackinganalysis.apps.hub import _PLOT_BUTTONS
-    from pytrackinganalysis.ui import Category
-    from pytrackinganalysis.ui.widgets import ActionButton
+    from labkit.ui.theme import Category
+    from labkit.ui.widgets import ActionButton
 
     hub._open_panel("plots")                  # open once at the empty height
     qapp.processEvents()

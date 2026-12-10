@@ -15,20 +15,18 @@ import os
 import sys
 import time
 
-from ..gui_env import sanitize_input_method_environment
+from labkit.gui_env import sanitize_input_method_environment
 
 sanitize_input_method_environment()
 
-from PyQt6.QtCore import Qt, QTimer, pyqtSignal
-from PyQt6.QtGui import QColor, QPixmap
+from PyQt6.QtCore import Qt, QTimer
+from PyQt6.QtGui import QPixmap
 from PyQt6.QtWidgets import (
     QApplication,
     QCheckBox,
-    QColorDialog,
     QComboBox,
     QDoubleSpinBox,
     QFileDialog,
-    QFontComboBox,
     QFormLayout,
     QGroupBox,
     QHBoxLayout,
@@ -46,12 +44,19 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from labkit.ui.icons import configure_identity
+from labkit.ui.theme import apply_theme
+from labkit.ui import plot_widgets as _plot_widgets
+from labkit.ui.widgets import NoWheelFontComboBox, TopBar
+from labkit.ui import settings as ui_settings
+from labkit.ui.excepthook import install_excepthook
+
 from .. import APP_NAME
 from .. import pubfigures as pf
-from ..help import HelpButton, make_topbar_help_button
-from ..ui import TopBar, app_icon, apply_theme, set_windows_app_id
-from ..ui import settings as ui_settings
-from .common import install_excepthook
+from ..help import HelpButton, topbar_help_button
+from .. import ui as _pytrack_ui  # noqa: F401 - pyTrack's choices for the kit
+
+from .common import status_bar, status_bar_message
 
 
 
@@ -73,122 +78,33 @@ _PVALUE_TEXT = {
            "against indifference."),
 }
 
-class ColorButton(QPushButton):
-    """A small swatch button; clicking opens a color dialog.
+class ColorButton(_plot_widgets.ColorButton):
+    """The Plot Editor's swatch: pyLabKit's, in pyTrack's words and size.
 
     The dialog exposes the alpha channel: full transparency stores the color
     ``"none"`` (matplotlib's transparent), partial alpha stores an
-    ``#rrggbbaa`` hex — both render correctly in the figures."""
-
-    changed = pyqtSignal()
+    ``#rrggbbaa`` hex — both render correctly in the figures. pyTrack's
+    swatches have no automatic value, so an empty one reads "none" and there
+    is no right-click to go back to one."""
 
     def __init__(self, color: str = "#2563eb", parent=None):
-        super().__init__(parent)
-        self.setFixedSize(40, 22)
-        self._color = "#2563eb"
-        self.set_color(color)
-        self.clicked.connect(self._pick)
-
-    def color(self) -> str:
-        return self._color
-
-    def _qcolor(self) -> QColor:
-        value = self._color
-        if value in ("", "none"):
-            return QColor(0, 0, 0, 0)
-        if len(value) == 9:  # matplotlib #rrggbbaa
-            return QColor(int(value[1:3], 16), int(value[3:5], 16),
-                          int(value[5:7], 16), int(value[7:9], 16))
-        return QColor(value)
-
-    def set_color(self, color: str) -> None:
-        self._color = str(color)
-        if self._color in ("", "none"):
-            self.setText("none")
-            self.setStyleSheet(
-                "QPushButton { background: palette(base); color: palette(mid);"
-                " border: 1px dashed palette(mid); border-radius: 3px;"
-                " font-size: 8pt; }")
-            return
-        self.setText("")
-        c = self._qcolor()
-        self.setStyleSheet(
-            f"QPushButton {{ background: rgba({c.red()},{c.green()},"
-            f"{c.blue()},{c.alpha()}); border: 1px solid palette(mid); "
-            f"border-radius: 3px; }}")
-
-    def _pick(self) -> None:
-        ## A swatch with no colour opens opaque: the dialog carries its alpha
-        ## through a pick, so starting from "none" (alpha 0) turned every
-        ## colour chosen into "none". Transparency stays one slider away.
-        ## (Carried from pySurv/pyEggs, 2026-12-10.)
-        initial = self._qcolor()
-        if self._color in ("", "none"):
-            initial.setAlpha(255)
-        ## Parented to the window, not this button: a widget's stylesheet
-        ## cascades to its children, and the swatch's QPushButton rule
-        ## would repaint the dialog's OK/Cancel in the swatch colour.
-        chosen = QColorDialog.getColor(
-            initial, self.window(), "Pick color (alpha 0 = transparent)",
-            QColorDialog.ColorDialogOption.ShowAlphaChannel)
-        if not chosen.isValid():
-            return
-        alpha = chosen.alpha()
-        if alpha == 0:
-            self.set_color("none")
-        elif alpha < 255:
-            self.set_color(f"#{chosen.red():02x}{chosen.green():02x}"
-                           f"{chosen.blue():02x}{alpha:02x}")
-        else:
-            self.set_color(chosen.name())
-        self.changed.emit()
-
-
-# Wheel-transparent controls: ignoring the wheel makes Qt bubble the event up
-# to the scroll area, so scrolling the options panel never edits whatever
-# control the cursor happens to be over.
-class _NoWheelSpin(QDoubleSpinBox):
-    def wheelEvent(self, event):  # noqa: N802 (Qt override)
-        event.ignore()
-
-
-class _NoWheelCombo(QComboBox):
-    def wheelEvent(self, event):  # noqa: N802 (Qt override)
-        event.ignore()
-
-    def minimumSizeHint(self):  # noqa: N802 (Qt override)
-        ## AdjustToContents only raises the *preferred* size; a squeezed layout
-        ## could still shrink the combo below its items and elide the text
-        ## ("boxed" -> "box.."). Refusing to go below the content width fixes
-        ## the closed box and its popup alike.
-        return self.sizeHint()
-
-
-class _NoWheelFontCombo(QFontComboBox):
-    def wheelEvent(self, event):  # noqa: N802 (Qt override)
-        event.ignore()
+        super().__init__(
+            color, parent,
+            dialog_title="Pick color (alpha 0 = transparent)",
+            auto_text="none", resettable=False, width=40, placeholder_pt=8)
 
 
 def _spin(lo, hi, step, decimals=1) -> QDoubleSpinBox:
-    box = _NoWheelSpin()
-    box.setRange(lo, hi)
-    box.setSingleStep(step)
-    box.setDecimals(decimals)
-    ## A uniform fixed width. Wide ranges (±10000) otherwise give spinboxes a
-    ## minimum size hint sized for "-10000.00", which pushed form rows past
-    ## the panel's fixed width and off the window.
-    box.setFixedWidth(80)
-    return box
+    """A wheel-proof spin box at a uniform fixed width. Wide ranges (±10000)
+    otherwise give spinboxes a minimum size hint sized for "-10000.00", which
+    pushed form rows past the panel's fixed width and off the window."""
+    return _plot_widgets.no_wheel_spin(lo, hi, step, decimals, fixed_width=80)
 
 
 def _combo(items=()) -> QComboBox:
-    """A combo that always sizes to its longest item — squeezed layouts were
-    clipping item text off the right edge."""
-    box = _NoWheelCombo()
-    box.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
-    for item in items:
-        box.addItem(item)
-    return box
+    """A wheel-proof combo that always sizes to its longest item — squeezed
+    layouts were clipping item text off the right edge."""
+    return _plot_widgets.no_wheel_combo(items)
 
 
 class PlotEditorWindow(QMainWindow):
@@ -233,7 +149,7 @@ class PlotEditorWindow(QMainWindow):
         outer = QVBoxLayout(central)
         outer.setContentsMargins(0, 0, 0, 0)
         top_bar = TopBar("Plot Editor")
-        top_bar.add_right(make_topbar_help_button(self, topic_id="plot_editor"))
+        top_bar.add_right(topbar_help_button("plot_editor", self))
         outer.addWidget(top_bar)
 
         bar = QHBoxLayout()
@@ -336,7 +252,7 @@ class PlotEditorWindow(QMainWindow):
 
         self.theme_combo = _combo(["classic", "bw", "minimal"])
         form.addRow("Theme:", self.theme_combo)
-        self.font_combo = _NoWheelFontCombo()
+        self.font_combo = NoWheelFontComboBox()
         # QFontComboBox sizes itself to the longest installed font name and
         # blew the panel width — its *minimum* hint ignores a max-width cap
         # inside QFormLayout, so the width must be fixed. The popup still
@@ -1029,16 +945,16 @@ class PlotEditorWindow(QMainWindow):
 
 
 def main() -> int:
-    set_windows_app_id()
     app = QApplication.instance() or QApplication(sys.argv)
     app.setDesktopFileName("pytrack-plots")
-    app.setWindowIcon(app_icon())
+    # The badge on every window, and on Windows the taskbar's identity.
+    configure_identity(app)
     mode = ui_settings.get("theme", "auto")
     apply_theme(app, mode=mode)
 
     initial = sys.argv[1] if len(sys.argv) > 1 else None
     win = PlotEditorWindow(initial_path=initial)
-    install_excepthook(win)
+    install_excepthook(status_bar(win), owner=win, message=status_bar_message)
     win.show()
     return app.exec()
 

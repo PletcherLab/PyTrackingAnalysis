@@ -387,7 +387,7 @@ def test_batch_narrative_generates_a_missing_project_narrative_first(
 
 
 def test_batch_narrative_refuses_when_there_is_nothing_to_summarize(tmp_path):
-    from pytrackinganalysis.ai.base import AISummaryError
+    from pytrackinganalysis.ai import AISummaryError
 
     _make_batch(tmp_path, names=("P1",))
     with pytest.raises(AISummaryError, match="No Project narratives"):

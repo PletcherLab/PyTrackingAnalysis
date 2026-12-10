@@ -1,4 +1,8 @@
-"""Tests for the isolated in-app help package."""
+"""pyTrack's help: its topics, its pages, and its words in the reader.
+
+The reader, the ``?`` button and their machinery are pyLabKit's ``labkit.help``, tested in
+``../pyLabKit/tests/test_help_*.py``; these tests pin what is pyTrack's own.
+"""
 
 from __future__ import annotations
 
@@ -7,16 +11,16 @@ from pathlib import Path
 import pytest
 from PyQt6.QtWidgets import QApplication
 
+from labkit.help import close_help, help_window, open_help
+
 from pytrackinganalysis.help import (
-    HelpBrowser,
-    HelpButton,
-    HelpDialog,
+    MANUAL,
     TOPICS,
+    HelpButton,
     get_topic,
-    show_help,
+    topbar_help_button,
     topic_ids,
 )
-from pytrackinganalysis.help.render import md_to_html, load_topic_markdown, topic_html
 
 
 @pytest.fixture(scope="module")
@@ -25,6 +29,12 @@ def qapp():
     if app is None:
         app = QApplication([])
     return app
+
+
+@pytest.fixture
+def reader(qapp):
+    yield
+    close_help()
 
 
 def test_registry_ids_unique_and_ordered():
@@ -41,7 +51,12 @@ def test_every_topic_has_markdown_file():
         assert path.is_file(), f"missing {path}"
         text = path.read_text(encoding="utf-8").strip()
         assert text, f"empty {path}"
-        assert load_topic_markdown(topic.id).strip()
+        assert MANUAL.pages.has(topic.id)
+        assert MANUAL.pages.page_text(topic.id).strip() == text
+
+
+def test_every_page_opens_with_its_title_and_every_link_lands():
+    assert MANUAL.pages.check() == []
 
 
 def test_get_topic_unknown_raises():
@@ -49,59 +64,40 @@ def test_get_topic_unknown_raises():
         get_topic("not_a_real_topic")
 
 
-def test_md_to_html_basics():
-    html = md_to_html(
-        "# Title\n\n"
-        "A **bold** and *italic* word with `code`.\n\n"
-        "- one\n"
-        "- two\n\n"
-        "1. first\n"
-        "2. second\n\n"
-        "```\n"
-        "x = 1\n"
-        "```\n\n"
-        "See [docs](https://example.com).\n"
-    )
-    assert "<h1>Title</h1>" in html
-    assert "<b>bold</b>" in html
-    assert "<i>italic</i>" in html
-    assert "<code>code</code>" in html
-    assert "<ul>" in html and "<li>one</li>" in html
-    assert "<ol>" in html and "<li>first</li>" in html
-    assert "<pre><code>" in html and "x = 1" in html
-    assert 'href="https://example.com"' in html
+def test_the_reader_speaks_pytracks_words(reader):
+    window = open_help("getting_started")
+    assert window.windowTitle() == "Help — Getting started"
+    assert window._act_back.text() == "Back"
+    assert window._act_fwd.text() == "Forward"
+    assert window._search.placeholderText() == "Search help…"
+    assert window._btn_next.text() == f"{TOPICS[1].title} ›"
+    assert window._btn_prev.text() == "‹ —"
+    assert window._lbl_where.text() == "Topics"
 
 
-def test_topic_html_for_all_topics():
-    for topic_id in topic_ids():
-        html = topic_html(topic_id)
-        assert "<html>" in html
-        assert len(html) > 50
+def test_the_reader_lists_every_topic_in_order(reader):
+    window = open_help("batch_experiments")
+    tree = window._tree
+    assert tree.topLevelItemCount() == 1
+    chapter = tree.topLevelItem(0)
+    assert chapter.text(0) == "Topics"
+    assert [chapter.child(i).text(0) for i in range(chapter.childCount())] == [
+        t.title for t in TOPICS]
+    assert window.current == "batch_experiments"
 
 
-def test_help_dialog_and_browser_construct(qapp):
-    dlg = HelpDialog("getting_started")
-    assert "Getting started" in dlg.windowTitle()
-    dlg.close()
-
-    browser = HelpBrowser(initial_topic="batch_experiments")
-    assert browser._list.count() == len(TOPICS)
-    browser.close()
-
-
-def test_help_button_construct(qapp):
+def test_a_help_button_opens_the_reader_at_its_topic(reader):
     btn = HelpButton("outputs", tooltip="Outputs help")
-    assert btn.text() == "?"
     assert btn.toolTip() == "Outputs help"
+    assert btn.size().width() == 18
+    btn.click()
+    assert help_window().current == "outputs"
 
 
-def test_show_help_runs(qapp, monkeypatch):
-    seen = {}
-
-    def _fake_exec(self):
-        seen["title"] = self.windowTitle()
-        return 1
-
-    monkeypatch.setattr(HelpDialog, "exec", _fake_exec)
-    show_help(None, "qc_overview")
-    assert "QC" in seen["title"] or "qc" in seen["title"].lower()
+def test_the_top_bars_help_opens_its_topic(reader):
+    btn = topbar_help_button("qc_overview")
+    assert btn.text() == "Help"
+    assert btn.toolTip() == "Getting started and in-app documentation"
+    btn.click()
+    assert help_window().current == "qc_overview"
+    assert "QC" in help_window().windowTitle()

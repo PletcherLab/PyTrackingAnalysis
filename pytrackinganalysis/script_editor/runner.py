@@ -217,7 +217,7 @@ def save_scripts(yaml_path: str | Path, scripts: list[dict],
     """
     import yaml
 
-    from ..io_utils import atomic_write_text
+    from labkit.io_utils import atomic_write_text
 
     p = Path(yaml_path)
     original = p.read_text(encoding="utf-8") if p.exists() else ""

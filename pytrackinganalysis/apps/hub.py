@@ -2,7 +2,7 @@
 
 Loads a tracking experiment, exposes single + batch analyses and per
 tracking-type plot actions as category-coloured buttons, routes figures
-and logs to a tabbed :class:`~pytrackinganalysis.ui.widgets.PlotDock`, and
+and logs to a tabbed :class:`~labkit.ui.widgets.PlotDock`, and
 launches the Config Editor and QC Viewer apps in their own subprocesses.
 
 Modelled on pyflic's ``base/analysis_hub.py``; see the plan file for the
@@ -20,9 +20,10 @@ import sys
 from pathlib import Path
 from typing import Callable
 
+from labkit.gui_env import sanitize_input_method_environment
+from labkit.handover import ENV_PERSON, take_person, titled
+
 from .. import APP_NAME
-from ..gui_env import sanitize_input_method_environment
-from ..handover import ENV_PERSON, take_person, titled
 
 sanitize_input_method_environment()
 
@@ -67,37 +68,26 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from labkit.ui.tiles import ClickAwayFilter, StatusPanel, TilePanel, chrome_colors
+from labkit.ui.icons import configure_identity, icon
+from labkit.ui.theme import Category, apply_theme, theme_toggle_icon, toggle_theme
+from labkit.ui.widgets import ActionButton, Card, OutputLog, PlotDock
+from labkit.ui.zoom import ZoomableImageView, ZoomableMarkdownView, ZoomableTextView
+from labkit.ui import settings as ui_settings
+from labkit.ui.excepthook import install_excepthook
+from labkit.worker import TaskWorker, capture_figures, shutdown_worker
+
 from .. import Experiment as ExperimentMod
 from .batch_preflight import (
     BatchPreflightDialog,
     PROJECT_COLUMN_MAX_WIDTH,
     blocked_color,
 )
-from ._hub_tiles import (
-    ClickAwayFilter,
-    StatusPanel,
-    StatusTile,
-    TilePanel,
-    chrome_colors,
-)
-from ..help import HelpButton, open_getting_started
-from ..ui import (
-    ActionButton,
-    Card,
-    Category,
-    OutputLog,
-    PlotDock,
-    ZoomableImageView,
-    ZoomableMarkdownView,
-    ZoomableTextView,
-    app_icon,
-    apply_theme,
-    icon,
-    resolved_mode,
-    set_windows_app_id,
-)
-from ..ui import settings as ui_settings
-from .common import TaskWorker, capture_figures, install_excepthook, shutdown_worker
+from ._hub_tiles import StatusTile
+from ..help import HelpButton, open_help
+from ..ui import DOCK_LABELS
+
+from .common import ERROR_HEADING
 
 
 # Lines like "Saved: /path/to/file.png" come out of the various Experiment
@@ -207,7 +197,7 @@ class HubWindow(QMainWindow):
                  person: str | None = None) -> None:
         super().__init__()
         #: Who the window was opened for, when a launcher said
-        #: (pytrackinganalysis.handover). Kept for as long as it is open.
+        #: (labkit.handover). Kept for as long as it is open.
         self.person: str | None = person
         self.setWindowTitle(titled(f"{APP_NAME} — Analysis Hub", person))
         self.resize(1350, 860)
@@ -355,7 +345,7 @@ class HubWindow(QMainWindow):
         # full height below the strip.
         self._log = OutputLog()
         self._err_log = OutputLog()
-        self._plot_dock = PlotDock(self._log, self._err_log)
+        self._plot_dock = PlotDock(self._log, self._err_log, labels=DOCK_LABELS)
         ## The window-level controls close the dock's corner row, after
         ## Clear Errors: help (a question mark, opening the help browser)
         ## and the theme toggle.
@@ -367,8 +357,8 @@ class HubWindow(QMainWindow):
         self._btn_theme = self._corner_button(
             "Toggle light / dark theme", self._toggle_theme)
         self._retint_corner_buttons()
-        self._plot_dock.add_corner_widget(self._btn_help)
-        self._plot_dock.add_corner_widget(self._btn_theme)
+        self._plot_dock.add_corner_widget(self._btn_help, alignment=None)
+        self._plot_dock.add_corner_widget(self._btn_theme, alignment=None)
         main_lay.addWidget(self._plot_dock, 1)
 
         outer.addWidget(main_col, 1)
@@ -1800,10 +1790,10 @@ class HubWindow(QMainWindow):
                 + "\n\nNothing was copied. Opening the scaffolded config in "
                 "the Config Editor instead.")
             return False
-        from .. import about as about_mod
+        from labkit import about as about_mod
         from .. import layout as layout_mod
         from .. import project as prj
-        from ..io_utils import atomic_write_text
+        from labkit.io_utils import atomic_write_text
 
         ## data_folder: names the SOURCE experiment's recording; copied, it
         ## would make this replicate read someone else's data (ADR-0018). The
@@ -3801,7 +3791,7 @@ class HubWindow(QMainWindow):
         """
         if not self._tabs_suppressed() or not titled_figures:
             return False
-        from ..ui.widgets import _close_figure
+        from labkit.ui.widgets import _close_figure
 
         for _title, figure in titled_figures:
             _close_figure(figure)
@@ -4242,21 +4232,16 @@ class HubWindow(QMainWindow):
         """An icon is tinted for the theme it was made under, so both are
         made again whenever the theme changes."""
         self._btn_help.setIcon(icon("help"))
-        self._btn_theme.setIcon(
-            icon("theme_dark" if resolved_mode() == "light" else "theme_light")
-        )
+        self._btn_theme.setIcon(theme_toggle_icon())
 
     def _open_help(self) -> None:
-        open_getting_started(self, topic_id="getting_started")
+        open_help("getting_started")
 
     def _toggle_theme(self) -> None:
-        app = QApplication.instance()
-        if app is None:
-            return
-        new_mode = "dark" if resolved_mode() == "light" else "light"
-        apply_theme(app, mode=new_mode)
+        toggle_theme(then=self._after_theme_change)
+
+    def _after_theme_change(self) -> None:
         self._restyle_chrome()
-        ui_settings.set_value("theme", new_mode)
         self._retint_corner_buttons()
 
     # ==================================================================
@@ -5103,19 +5088,19 @@ class ExperimentConfigsDialog(QDialog):
 # ---------------------------------------------------------------------------
 
 def main() -> int:
-    set_windows_app_id()
     app = QApplication.instance() or QApplication(sys.argv)
     # Wayland uses the desktop-file name as the app id for taskbar icons;
     # setWindowIcon covers X11/Windows/macOS and window title bars.
     app.setDesktopFileName("pytrack-hub")
-    app.setWindowIcon(app_icon())
+    # The badge on every window, and on Windows the taskbar's identity.
+    configure_identity(app)
     mode = ui_settings.get("theme", "auto")
     apply_theme(app, mode=mode)
 
     person, rest = take_person(sys.argv[1:])
     initial = rest[0] if rest else None
     win = HubWindow(initial_project=initial, person=person)
-    install_excepthook(win, win._log_issue)
+    install_excepthook(win._log_issue, owner=win, message=ERROR_HEADING)
     win.show()
     return app.exec()
 

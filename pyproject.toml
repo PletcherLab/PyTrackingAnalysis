@@ -14,6 +14,7 @@ dependencies = [
     "openpyxl>=3.1.5",
     "pandas>=2.2.3",
     "plotnine>=0.15.8",
+    "pylabkit",
     "pyperclip>=1.9.0",
     "pyqt6>=6.11.0",
     "pyqtdarktheme>=2.1.0",
@@ -60,6 +61,11 @@ fallback-version = "0.0.0"
 # again after a new commit or tag, so the package never goes on stating an old commit.
 [tool.uv]
 cache-keys = [{ file = "pyproject.toml" }, { git = { commit = true, tags = true } }]
+
+# pyLabKit is the shell pyTrack shares with the lab's other analysis apps. Its clone sits
+# beside this one; the environment builds it in from there.
+[tool.uv.sources]
+pylabkit = { path = "../pyLabKit", editable = true }
 
 [tool.hatch.build.targets.wheel]
 packages = ["pytrackinganalysis"]

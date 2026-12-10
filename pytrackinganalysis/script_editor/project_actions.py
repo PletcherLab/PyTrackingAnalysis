@@ -18,8 +18,9 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
+from labkit.ui.theme import Category
+
 from .. import layout
-from ..ui import Category
 from .actions import Action, ParamSpec
 
 

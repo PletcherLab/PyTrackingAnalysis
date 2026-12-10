@@ -205,7 +205,7 @@ def _single_treatment_project(tmp_path):
 
 
 def test_single_treatment_is_tested_against_indifference(tmp_path):
-    from pytrackinganalysis.report import model as m
+    from labkit.report import model as m
 
     p = _single_treatment_project(tmp_path)
     summary, facet, _, _ = p.combined_frames()
@@ -249,8 +249,8 @@ def test_parse_window_handles_inf():
 # ---- report ----------------------------------------------------------------
 
 def test_project_report_model_and_pdf(tmp_path):
-    from pytrackinganalysis.report import model as m
-    from pytrackinganalysis.report import render
+    from labkit.report import model as m
+    from labkit.report import render
 
     p = _make_project(tmp_path)
     model = p.build_report_model()

@@ -1,9 +1,8 @@
 """Tests for the AI Summary feature (CONTEXT.md, ADR-0004): the saved-file
-lifecycle, report embedding, the payload builder, the ExperimentType prompt
-hook, and the provider layer's availability gating.
+lifecycle, report embedding, the payload builder and the ExperimentType prompt
+hook. The provider layer is pyLabKit's (``labkit.ai``), tested there.
 
-Hermetic — no provider SDK call is ever made; providers are exercised through
-a fake subclass and monkeypatched environments.
+Hermetic — no provider SDK call is ever made.
 """
 
 from __future__ import annotations
@@ -13,12 +12,11 @@ import pathlib
 
 import numpy as np
 import pandas as pd
-import pytest
+
+from labkit.report import model as m
 
 from pytrackinganalysis import Parameters
-from pytrackinganalysis.ai import base as ai_base
 from pytrackinganalysis.ai.payload import build_payload
-from pytrackinganalysis.report import model as m
 
 _PHASES = [(0, 10), (10, 70), (70, float("inf"))]
 
@@ -252,126 +250,3 @@ def test_ai_summary_prompt_base_and_valence():
     assert valence_prompt.startswith(base_prompt)
     assert "Preference Index" in valence_prompt
 
-
-# --------------------------------------------------------------------------
-# Provider layer (no network)
-# --------------------------------------------------------------------------
-
-@pytest.fixture
-def clean_ai_env(monkeypatch):
-    """No provider keys, and .env loading disabled (the repo has a real one)."""
-    monkeypatch.setattr(ai_base, "_env_loaded", True)
-    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
-    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
-
-
-def test_availability_is_presence_gated(clean_ai_env, monkeypatch):
-    from pytrackinganalysis import ai
-
-    assert ai.available_providers() == []
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test")
-    assert ai.available_providers() == [ai.AnthropicSummarizer]
-    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
-    assert ai.available_providers() == [ai.AnthropicSummarizer,
-                                        ai.OpenAISummarizer]
-
-
-def test_get_summarizer_without_key_raises(clean_ai_env):
-    from pytrackinganalysis import ai
-
-    with pytest.raises(ai.AISummaryError, match="ANTHROPIC_API_KEY"):
-        ai.get_summarizer("anthropic")
-    with pytest.raises(ai.AISummaryError, match="Unknown AI provider"):
-        ai.get_summarizer("skynet")
-
-
-def test_get_summarizer_uses_default_and_explicit_model(clean_ai_env, monkeypatch):
-    from pytrackinganalysis import ai
-
-    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
-    assert ai.get_summarizer("openai").model == ai.OpenAISummarizer.models[0]
-    assert ai.get_summarizer("openai", model="gpt-4o").model == "gpt-4o"
-
-
-def test_openai_model_filter_keeps_chat_families_only():
-    from pytrackinganalysis.ai.openai_provider import _filter_model_ids
-
-    ids = [
-        "gpt-5.2", "gpt-5.2-mini", "gpt-4o", "o3", "o4-mini",
-        "gpt-4o-2024-08-06",            # dated duplicate of an alias
-        "gpt-4o-audio-preview", "gpt-4o-realtime-preview",
-        "gpt-3.5-turbo", "text-embedding-3-large", "whisper-1",
-        "dall-e-3", "davinci-002", "chatgpt-4o-latest", "tts-1",
-        "omni-moderation-latest", "codex-mini-latest",
-    ]
-    assert _filter_model_ids(ids) == ["gpt-5.2", "gpt-5.2-mini", "gpt-4o",
-                                      "o3", "o4-mini"]
-
-
-def test_anthropic_model_filter_keeps_claude_ids():
-    from pytrackinganalysis.ai.anthropic_provider import _filter_model_ids
-
-    assert _filter_model_ids(["claude-opus-5", "not-a-model"]) == \
-        ["claude-opus-5"]
-
-
-def test_model_catalog_cache_roundtrip_and_fallback(tmp_path, monkeypatch):
-    from pytrackinganalysis.ai import AnthropicSummarizer, model_catalog
-
-    monkeypatch.setattr(model_catalog, "cache_file",
-                        lambda: tmp_path / "ai_models.json")
-    # No cache yet: curated fallback, and a refresh is wanted.
-    assert model_catalog.cached_models(AnthropicSummarizer) == \
-        list(AnthropicSummarizer.models)
-    assert model_catalog.needs_refresh(AnthropicSummarizer)
-
-    monkeypatch.setattr(
-        AnthropicSummarizer, "fetch_models",
-        classmethod(lambda cls: ["claude-sonnet-5", "claude-new-9",
-                                 "claude-opus-5"]))
-    refreshed = model_catalog.refresh(AnthropicSummarizer)
-    # Curated models lead (recommended defaults), new ones follow.
-    assert refreshed == ["claude-opus-5", "claude-sonnet-5", "claude-new-9"]
-    assert model_catalog.cached_models(AnthropicSummarizer) == refreshed
-    assert not model_catalog.needs_refresh(AnthropicSummarizer)
-    assert model_catalog.cache_age_days(AnthropicSummarizer) < 1
-
-
-def test_model_catalog_failed_refresh_keeps_old_cache(tmp_path, monkeypatch):
-    from pytrackinganalysis.ai import AISummaryError, OpenAISummarizer, model_catalog
-
-    monkeypatch.setattr(model_catalog, "cache_file",
-                        lambda: tmp_path / "ai_models.json")
-    monkeypatch.setattr(OpenAISummarizer, "fetch_models",
-                        classmethod(lambda cls: ["gpt-5.2", "gpt-6"]))
-    model_catalog.refresh(OpenAISummarizer)
-
-    def _boom(cls):
-        raise AISummaryError("offline")
-
-    monkeypatch.setattr(OpenAISummarizer, "fetch_models", classmethod(_boom))
-    with pytest.raises(AISummaryError, match="offline"):
-        model_catalog.refresh(OpenAISummarizer)
-    assert model_catalog.cached_models(OpenAISummarizer) == ["gpt-5.2", "gpt-6"]
-
-
-def test_summarize_strips_and_rejects_empty(clean_ai_env, monkeypatch):
-    from pytrackinganalysis.ai import SummaryPayload
-
-    monkeypatch.setenv("FAKE_API_KEY", "k")
-
-    class _Fake(ai_base.AISummarizer):
-        provider_name = "fake"
-        display_name = "Fake"
-        env_var = "FAKE_API_KEY"
-        models = ("fake-1",)
-        reply = "  prose \n"
-
-        def _request(self, instructions, payload):
-            return self.reply
-
-    fake = _Fake()
-    assert fake.summarize(SummaryPayload(text="t"), "do it") == "prose"
-    fake.reply = "   "
-    with pytest.raises(ai_base.AISummaryError, match="empty summary"):
-        fake.summarize(SummaryPayload(text="t"), "do it")

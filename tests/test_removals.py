@@ -261,7 +261,7 @@ def test_the_excluded_csv_carries_the_reason(experiment):
 
 def test_the_experiment_report_names_the_removed_flies(experiment):
     from pytrackinganalysis import report_figures
-    from pytrackinganalysis.report import model as m
+    from labkit.report import model as m
 
     removals.write_removals(experiment, {"T_2": "dead at ~20 min",
                                          "T_99": "typo"})
@@ -286,7 +286,7 @@ def test_the_project_report_lists_every_excluded_fly(tmp_path):
         "Treatment": ["chr", "control"],
         "Reason": ["Removed: dead", None],
     })
-    from pytrackinganalysis.report import model as _m
+    from labkit.report import model as _m
 
     blocks = project._exclusion_blocks(excluded, _m)
     table = next(b for b in blocks if isinstance(b, _m.Table))
@@ -496,12 +496,11 @@ def test_the_window_has_its_own_help_topic(tmp_path, qapp):  # noqa: F811
     """Removals have enough behaviour of their own — effect on the analysis,
     re-run rules, sheet merge rules — to warrant a page, not a paragraph on
     the Project-actions one."""
-    from pytrackinganalysis.help import get_topic, topic_ids
-    from pytrackinganalysis.help.render import load_topic_markdown
+    from pytrackinganalysis.help import MANUAL, get_topic, topic_ids
     from pytrackinganalysis.apps.removals_dialog import RemovalsDialog
 
     assert "removed_regions" in topic_ids()
-    text = load_topic_markdown("removed_regions")
+    text = MANUAL.pages.page_text("removed_regions")
     for expected in ("all-or-nothing", "removed_regions.yaml",
                      "removed_regions.csv", "conflict", "re-run needed",
                      "Not filtered", "_Excluded.csv"):

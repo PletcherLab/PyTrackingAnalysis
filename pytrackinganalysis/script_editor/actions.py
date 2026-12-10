@@ -19,7 +19,7 @@ from typing import Any, Callable
 
 import pandas as pd
 
-from ..ui import Category
+from labkit.ui.theme import Category
 
 
 # ---------------------------------------------------------------------------

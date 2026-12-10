@@ -411,7 +411,7 @@ def save_batch_designation(path, script_name: str | None) -> None:
     Pipeline) never CREATES the file — it only clears the ``script:`` key of
     an existing one. Unknown keys are preserved; the write is atomic.
     """
-    from .io_utils import atomic_write_text
+    from labkit.io_utils import atomic_write_text
 
     file_path = os.path.join(str(path), BATCH_FILENAME)
     exists = os.path.isfile(file_path)
@@ -512,7 +512,7 @@ def generate_batch_narrative(batch_dir, provider: str,
     Batch narrative describes the Projects it could actually read, and says
     which it could not.
     """
-    from .ai.base import AISummaryError
+    from .ai import AISummaryError
     from .ai.payload import SummaryPayload
 
     root = os.path.abspath(str(batch_dir))

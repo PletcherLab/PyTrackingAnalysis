@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import os
 
-import pandas as pd
 import pytest
 import yaml
 
@@ -16,7 +15,6 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 pytest.importorskip("PyQt6.QtWidgets")
 
-from PyQt6.QtCore import Qt  # noqa: E402
 from PyQt6.QtWidgets import QApplication  # noqa: E402
 
 
@@ -406,61 +404,3 @@ def test_editor_rig_calibrations_match_the_analysis(qapp):
 
     for rig, value in Parameters.RIG_MM_PER_PIXEL.items():
         assert RIG_MM_PER_PIXEL[rig] == value
-
-
-# --------------------------------------------------------------------------
-# DataFrame table model
-# --------------------------------------------------------------------------
-
-def test_table_model_sorts(qapp):
-    """Views call setSortingEnabled(True); without sort() the clicks did nothing."""
-    from pytrackinganalysis.ui.table_model import DataFrameModel
-
-    df = pd.DataFrame({"Tracker": ["c", "a", "b"], "HighQuality": [0.5, 0.9, 0.7]})
-    model = DataFrameModel(df)
-
-    model.sort(1, Qt.SortOrder.AscendingOrder)
-    assert list(model.dataframe()["HighQuality"]) == [0.5, 0.7, 0.9]
-
-    model.sort(0, Qt.SortOrder.DescendingOrder)
-    assert list(model.dataframe()["Tracker"]) == ["c", "b", "a"]
-
-
-def test_table_model_sort_ignores_an_out_of_range_column(qapp):
-    from pytrackinganalysis.ui.table_model import DataFrameModel
-
-    model = DataFrameModel(pd.DataFrame({"A": [1, 2]}))
-    model.sort(9)  # must not raise
-    assert list(model.dataframe()["A"]) == [1, 2]
-
-
-def test_recolouring_an_empty_table_sends_no_invalid_range(qapp):
-    """A range from index(0, 0) of an empty model is invalid, and Qt prints
-    "dataChanged() called with an invalid index range". (pyEggs's fix,
-    carried 2026-12-10.)"""
-    from PyQt6.QtCore import qInstallMessageHandler
-    from PyQt6.QtWidgets import QTableView
-
-    from pytrackinganalysis.ui.table_model import DataFrameModel
-
-    model = DataFrameModel(pd.DataFrame(columns=["a", "b"]))
-    view = QTableView()
-    view.setModel(model)
-    view.show()
-    qapp.processEvents()
-    ranges = []
-    model.dataChanged.connect(
-        lambda top, bottom, roles: ranges.append((top.isValid(), bottom.isValid())))
-    messages = []
-    previous = qInstallMessageHandler(lambda mode, context, text: messages.append(text))
-    try:
-        model.set_row_color(lambda row: None)
-        qapp.processEvents()
-        model.set_dataframe(pd.DataFrame({"a": [1, 2], "b": [3, 4]}))
-        model.set_row_color(lambda row: None)
-        qapp.processEvents()
-    finally:
-        qInstallMessageHandler(previous)
-        view.close()
-    assert ranges == [(True, True)]
-    assert not [text for text in messages if "invalid index range" in text]

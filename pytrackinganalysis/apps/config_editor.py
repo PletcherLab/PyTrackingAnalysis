@@ -16,7 +16,7 @@ Project exists: the editor opens on a folder with no config yet and writes
 one, without loading the recording or creating anything else in the folder.
 
 **Opened for a person** (the Lab Hub's Current Person, handed over as
-``--person`` or ``LABHUB_PERSON``: :mod:`pytrackinganalysis.handover`), the
+``--person`` or ``LABHUB_PERSON``: :mod:`labkit.handover`), the
 window's title names them and keeps them while it is open, and a recording
 whose ``about:`` names no experimenter starts with their handle in
 Experimenter, as the organism starts with its default
@@ -30,7 +30,7 @@ import sys
 from pathlib import Path
 from typing import Optional
 
-from ..gui_env import sanitize_input_method_environment
+from labkit.gui_env import sanitize_input_method_environment
 
 sanitize_input_method_environment()
 
@@ -50,29 +50,31 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from labkit import about as about_mod
+from labkit.description.disk_conflict import (
+    UNREADABLE,
+    DiffWords,
+    DiskQuestionLabels,
+    ask_changed_on_disk,
+    what_differs,
+)
+from labkit.handover import take_person, titled
+from labkit.io_utils import atomic_write_text
+from labkit.ui import settings as ui_settings
+from labkit.ui.excepthook import install_excepthook
+from labkit.ui.icons import configure_identity, icon
+from labkit.ui.theme import Category, apply_theme, theme_toggle_icon, toggle_theme
+from labkit.ui.widgets import ActionButton, Card, TopBar
+
 from .. import APP_NAME
-from .. import about as about_mod
 from .. import config_validation
 from .. import design_csv
 from .. import layout
 from .. import experiment_types as _et
 from .. import project as project_mod
-from ..handover import take_person, titled
-from ..io_utils import atomic_write_text
-from ..help import HelpButton, make_topbar_help_button
-from ..ui import (
-    ActionButton,
-    Card,
-    Category,
-    TopBar,
-    app_icon,
-    apply_theme,
-    icon,
-    resolved_mode,
-    set_windows_app_id,
-)
-from ..ui import settings as ui_settings
-from .common import install_excepthook
+from .. import ui as _pytrack_ui  # noqa: F401 - pyTrack's choices for the kit
+from ..help import HelpButton, topbar_help_button
+from .common import status_bar, status_bar_message
 from ._config_tabs import (
     AboutTab,
     CountingRegionsTab,
@@ -86,6 +88,31 @@ from ._config_tabs import (
 #: Manifest gives it (``labapp.toml``, ``[windows.config]``).
 WINDOW_TITLE = f"{APP_NAME} — Config Editor"
 
+#: The question asked when the config changed on disk since the window read
+#: it, in pyTrack's words (pyLabKit's ``ask_changed_on_disk``).
+DISK_QUESTION = DiskQuestionLabels(
+    title="The file changed on disk",
+    text="{name} has changed on disk since this window read it.",
+    informative=(
+        "Another program or window wrote it: a catalogue that files the "
+        "recording rewrites its description, for one.\n\n{differs}\n\n"
+        "Reload it to see what it holds now: the edits in this window are "
+        "lost and nothing is written. Or overwrite it with what this window "
+        "shows."),
+    reload="Reload from disk",
+    overwrite="Overwrite",
+    gone_title="The file is gone",
+    gone_text="{name} is no longer on disk.",
+    gone_informative=(
+        "It was there when this window read it, and has since been moved, "
+        "renamed or deleted.\n\nSaving writes it again, here, with what this "
+        "window shows."),
+    gone_button="Save it again",
+)
+
+#: How the file differs, said in that question.
+DIFF_WORDS = DiffWords(not_yaml="It no longer reads as YAML.")
+
 
 class ConfigEditorWindow(QMainWindow):
     """Main window for the Config Editor app."""
@@ -94,7 +121,7 @@ class ConfigEditorWindow(QMainWindow):
                  person: str | None = None) -> None:
         super().__init__()
         #: Whom the window was opened for, a lab handle such as ``scott``, or
-        #: ``None`` (pytrackinganalysis.handover). Fixed for as long as the
+        #: ``None`` (labkit.handover). Fixed for as long as the
         #: window is open: it is in the title and is the Experimenter of a
         #: recording that names none.
         self.person: str | None = person
@@ -227,12 +254,12 @@ class ConfigEditorWindow(QMainWindow):
         self._top_bar.add_right(btn_script)
 
         self._top_bar.add_right(
-            make_topbar_help_button(self, topic_id="config_overview")
+            topbar_help_button("config_overview", self)
         )
 
         self._btn_theme = QToolButton()
         self._btn_theme.setIcon(
-            icon("theme_dark" if resolved_mode() == "light" else "theme_light")
+            theme_toggle_icon()
         )
         self._btn_theme.setIconSize(QSize(18, 18))
         self._btn_theme.setAutoRaise(True)
@@ -791,7 +818,7 @@ class ConfigEditorWindow(QMainWindow):
 
     #: The text of a file that is there but cannot be read: equal to nothing
     #: this window ever read, so it always counts as a change.
-    _UNREADABLE = object()
+    _UNREADABLE = UNREADABLE
 
     @staticmethod
     def _file_key(path) -> str:
@@ -845,67 +872,18 @@ class ConfigEditorWindow(QMainWindow):
 
     def _ask_changed_on_disk(self, path: Path, before, now) -> str:
         """Ask what to do about *path* having changed on disk:
-        ``"reload"``, ``"overwrite"`` or ``"cancel"``."""
-        box = QMessageBox(self)
-        box.setIcon(QMessageBox.Icon.Warning)
-        reload_button = None
+        ``"reload"``, ``"overwrite"`` or ``"cancel"`` (Enter and Esc both
+        write nothing). The question is pyLabKit's, in pyTrack's words."""
         if now is None:
-            box.setWindowTitle("The file is gone")
-            box.setText(f"{path.name} is no longer on disk.")
-            box.setInformativeText(
-                "It was there when this window read it, and has since been "
-                "moved, renamed or deleted.\n\nSaving writes it again, here, "
-                "with what this window shows.")
-            overwrite_button = box.addButton(
-                "Save it again", QMessageBox.ButtonRole.AcceptRole)
-        else:
-            box.setWindowTitle("The file changed on disk")
-            box.setText(f"{path.name} has changed on disk since this window "
-                        "read it.")
-            box.setInformativeText(
-                "Another program or window wrote it: a catalogue that files "
-                "the recording rewrites its description, for one.\n\n"
-                + self._what_differs(before, now)
-                + "\n\nReload it to see what it holds now: the edits in this "
-                "window are lost and nothing is written. Or overwrite it with "
-                "what this window shows.")
-            reload_button = box.addButton(
-                "Reload from disk", QMessageBox.ButtonRole.ActionRole)
-            overwrite_button = box.addButton(
-                "Overwrite", QMessageBox.ButtonRole.DestructiveRole)
-        cancel_button = box.addButton(QMessageBox.StandardButton.Cancel)
-        ## Enter and Esc both write nothing.
-        box.setDefaultButton(cancel_button)
-        box.setEscapeButton(cancel_button)
-        box.exec()
-        clicked = box.clickedButton()
-        if clicked is overwrite_button:
-            return "overwrite"
-        if reload_button is not None and clicked is reload_button:
-            return "reload"
-        return "cancel"
+            return ask_changed_on_disk(self, DISK_QUESTION, name=path.name, gone=True)
+        return ask_changed_on_disk(self, DISK_QUESTION, name=path.name,
+                                   differs=self._what_differs(before, now))
 
     @classmethod
     def _what_differs(cls, before, now) -> str:
         """One sentence on how the file differs from what this window read,
         for the person deciding."""
-        if now is cls._UNREADABLE:
-            return "It can no longer be read."
-        try:
-            old = yaml.safe_load(before) if isinstance(before, str) else None
-            new = yaml.safe_load(now)
-        except yaml.YAMLError:
-            return "It no longer reads as YAML."
-        if not isinstance(new, dict):
-            return "It no longer reads as a config."
-        old = old if isinstance(old, dict) else {}
-        missing = object()
-        differing = [str(key) for key in dict.fromkeys([*old, *new])
-                     if old.get(key, missing) != new.get(key, missing)]
-        if not differing:
-            return ("Its settings read the same as before: only comments or "
-                    "layout differ.")
-        return "Sections that differ: " + ", ".join(differing) + "."
+        return what_differs(before, now, DIFF_WORDS)
 
     def _dump_config(self) -> dict:
         """The document to write: the loaded YAML with this editor's sections replaced.
@@ -1012,15 +990,7 @@ class ConfigEditorWindow(QMainWindow):
     # ==================================================================
 
     def _toggle_theme(self) -> None:
-        app = QApplication.instance()
-        if app is None:
-            return
-        new_mode = "dark" if resolved_mode() == "light" else "light"
-        apply_theme(app, mode=new_mode)
-        ui_settings.set_value("theme", new_mode)
-        self._btn_theme.setIcon(
-            icon("theme_dark" if resolved_mode() == "light" else "theme_light")
-        )
+        toggle_theme(button=self._btn_theme)
 
     def _launch_script_editor(self) -> None:
         if self._current_path is None:
@@ -1133,19 +1103,19 @@ def main() -> int:
     """``pytrack-config [folder | tracking_config.yaml] [--person HANDLE]``:
     with no folder or file, the current folder's config.  The person is
     ``--person HANDLE`` or ``--person=HANDLE``, before or after the folder,
-    else ``LABHUB_PERSON`` (:func:`pytrackinganalysis.handover.take_person`);
+    else ``LABHUB_PERSON`` (:func:`labkit.handover.take_person`);
     with neither, the window is opened for nobody, as it always was."""
-    set_windows_app_id()
     app = QApplication.instance() or QApplication(sys.argv)
     app.setDesktopFileName("pytrack-config")
-    app.setWindowIcon(app_icon())
+    # The badge on every window, and on Windows the taskbar's identity.
+    configure_identity(app)
     mode = ui_settings.get("theme", "auto")
     apply_theme(app, mode=mode)
 
     person, rest = take_person(sys.argv[1:])
     initial = rest[0] if rest else None
     win = ConfigEditorWindow(initial_path=initial, person=person)
-    install_excepthook(win)
+    install_excepthook(status_bar(win), owner=win, message=status_bar_message)
     win.show()
     return app.exec()
 

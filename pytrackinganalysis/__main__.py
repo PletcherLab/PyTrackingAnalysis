@@ -6,7 +6,7 @@ installed in editable mode without the scripts on PATH.
 
 ``python -m pytrackinganalysis version`` prints the installed version, and with
 ``--json`` the name, the version and the commit checked out in the clone the
-package is running from (``pytrackinganalysis.handover``). It opens no window
+package is running from (``labkit.version``). It opens no window
 and imports neither Qt nor the analysis stack.
 """
 
@@ -25,19 +25,11 @@ def main() -> int:
 
     app_name = sys.argv[1]
     if app_name == "version":
-        from . import APP_NAME, __version__
+        from labkit.version import print_version
 
-        if "--json" in sys.argv[2:]:
-            import json
-            from pathlib import Path
+        from . import __version__
 
-            from .handover import version_answer
-
-            print(json.dumps(version_answer(
-                APP_NAME, __version__, Path(__file__).parent)))
-        else:
-            print(__version__)
-        return 0
+        return print_version("--json" in sys.argv[2:], version=__version__)
 
     # Rewrite argv so the chosen app sees a normal argv[0], argv[1:] passthrough.
     sys.argv = [f"python -m pytrackinganalysis {app_name}", *sys.argv[2:]]

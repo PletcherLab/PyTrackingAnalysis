@@ -4,7 +4,7 @@ These replace the old approach of re-embedding the interactive ``save_plots``
 PNGs (which looked "pasted in" — duplicated titles, mismatched aspect, soft at
 print scale). Each function here draws a clean multi-panel matplotlib figure
 straight from the arena summary and hands it back as a backend-agnostic
-:class:`pytrackinganalysis.report.model.Figure` (image bytes + intrinsic size),
+:class:`labkit.report.model.Figure` (image bytes + intrinsic size),
 so the reporting engine never touches matplotlib and the analysis core never
 touches the reporting engine.
 
@@ -24,8 +24,9 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
+from labkit.report import model as m
+
 from . import Parameters, removals
-from .report import model as m
 
 # One place for the report's plot look, so every figure reads as a set.
 _TREAT_PALETTE = ["#2563eb", "#dc2626", "#16a34a", "#d97706", "#7c3aed", "#0891b2"]

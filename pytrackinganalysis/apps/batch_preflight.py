@@ -38,9 +38,12 @@ from PyQt6.QtWidgets import (
     QVBoxLayout,
 )
 
+from labkit.ui.icons import icon
+from labkit.ui.theme import Category
+
 from .. import batch as batch_mod
 from .. import layout as layout_mod
-from ..ui import Category, icon
+from .. import ui as _pytrack_ui  # noqa: F401 - pyTrack's choices for the kit
 
 #: Roles on a tree row: which Member, and which Experiment Directory (if any).
 _KEY_ROLE = Qt.ItemDataRole.UserRole
@@ -55,7 +58,7 @@ PROJECT_COLUMN_MAX_WIDTH = 280
 def blocked_color() -> QColor:
     """Red that stays legible on both themes — the light theme's red is
     unreadable on the dark surface and vice versa."""
-    from ..ui.theme import resolved_mode
+    from labkit.ui.theme import resolved_mode
 
     return QColor("#f87171") if resolved_mode() == "dark" else QColor("#b91c1c")
 

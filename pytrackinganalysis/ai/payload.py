@@ -4,7 +4,7 @@ The AI is given exactly what the report's reader sees (ADR-0004): the report
 document model serialized to text, the report figures as PNG images, and the
 small per-fly summary CSVs — never the rendered PDF and never raw per-frame
 tracking data. This module walks the
-:mod:`pytrackinganalysis.report.model` blocks; it imports no provider SDK.
+:mod:`labkit.report.model` blocks; it imports no provider SDK.
 """
 
 from __future__ import annotations
@@ -38,7 +38,7 @@ def build_payload(experiment) -> SummaryPayload:
     The report model is built without any existing AI Summary so the new
     summary can never quote its predecessor (ADR-0004).
     """
-    from ..report import model as _m
+    from labkit.report import model as _m
 
     report = experiment.build_report_model(include_ai_summary=False)
     lines: list[str] = []

@@ -8,12 +8,14 @@ import matplotlib.patches as patches
 import matplotlib.pyplot as plt
 import pandas as pd
 import yaml
+
+from labkit import io_utils
+
 from . import Parameters
 from . import Arena
 from . import ddrop
 from . import config_validation
 from . import experiment_types
-from . import io_utils
 from . import layout
 from . import removals
 
@@ -1965,7 +1967,7 @@ class Experiment:
         """Assemble a professional report for this experiment.
 
         Builds a backend-agnostic document model (see
-        :mod:`pytrackinganalysis.report`) from the current analysis outputs and
+        :mod:`labkit.report`) from the current analysis outputs and
         renders it with the named *backend* — reportlab today; the same model is
         designed to drive future Markdown/LaTeX backends without any change to
         the analysis core. Run after :meth:`run_analysis` and :meth:`run_qc`.
@@ -1986,7 +1988,7 @@ class Experiment:
         whatever notes are already saved. Returns the path to the written
         report.
         """
-        from .report.render import render_with_markdown
+        from labkit.report import render_with_markdown
 
         del cutoffs  # report sources the current analysis outputs, not a re-run.
         if notes is not None:
@@ -2136,7 +2138,7 @@ class Experiment:
 
     def build_report_model(self, qc_cutoff: float = 0.9,
                            include_ai_summary: bool = True):
-        """Build the backend-agnostic :class:`~...report.model.Report`.
+        """Build the backend-agnostic :class:`~labkit.report.model.Report`.
 
         The single bridge between analysis data and the report: it emits the
         cover, section dividers, statistics text, summary tables and
@@ -2149,7 +2151,7 @@ class Experiment:
         from pathlib import Path as _Path
 
         from . import report_figures
-        from .report import model as _m
+        from labkit.report import model as _m
 
         exp_name = self.arena.experiment_name
         ## The report is titled after the project (like the PDF's filename),
@@ -2303,7 +2305,7 @@ class Experiment:
 
     def _qc_status_line(self, qc_cutoff: float):
         """Cover-page QC one-liner as a semantic StatusLine, or None."""
-        from .report import model as _m
+        from labkit.report import model as _m
 
         try:
             if not self.arena.supports_data_quality():
@@ -2324,7 +2326,7 @@ class Experiment:
         no such flag (or it is off). Severity: all clear -> OK; some flies
         flagged -> WARN; more than half flagged -> ERROR (the experiment itself
         is potentially an issue)."""
-        from .report import model as _m
+        from labkit.report import model as _m
 
         flagged = getattr(self, 'flagged_flies', None)
         if flagged is None:
