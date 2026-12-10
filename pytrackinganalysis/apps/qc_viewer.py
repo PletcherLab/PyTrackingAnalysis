@@ -62,7 +62,7 @@ from .. import removals
 from ..help import make_topbar_help_button
 from ._removed_flies_panel import RemovedFliesPanel
 from ._removed_regions_panel import RemovedRegionsPanel, config_region_names
-from .common import TaskWorker, shutdown_worker
+from .common import TaskWorker, install_excepthook, shutdown_worker
 from ..ui import (
     ActionButton,
     Card,
@@ -783,6 +783,7 @@ def main() -> int:
 
     initial = sys.argv[1] if len(sys.argv) > 1 else None
     win = QcViewerWindow(initial_project=initial)
+    install_excepthook(win, win._log_issue)
     win.show()
     return app.exec()
 

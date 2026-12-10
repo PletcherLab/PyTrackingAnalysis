@@ -16,8 +16,8 @@ from pathlib import Path
 
 from pytrackinganalysis import handover
 
-#: The SHA-256 of ``pyflic/handover.py`` as it stood when it was copied (2026-11-27,
-#: before it was committed there).
+#: The SHA-256 of ``pyflic/handover.py`` at pyflic's commit e4921bc (copied on
+#: 2026-11-27, before that commit, which holds the same text).
 ORIGIN_SHA256 = "4f3811bfa2394fbd3c873e63784f65ebefd8959627e7e925f617000e7d317625"
 
 

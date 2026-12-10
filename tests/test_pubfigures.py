@@ -728,6 +728,31 @@ def test_color_button_supports_transparency(qapp):
     assert btn.text() == ""
 
 
+def test_a_color_picked_on_a_none_swatch_is_kept(qapp, monkeypatch):
+    """The dialog carries its alpha through a pick, and a "none" swatch opened
+    it at alpha 0, so every colour chosen came back as "none". Parented to
+    the swatch, it also inherited the swatch's button stylesheet."""
+    from PyQt6.QtGui import QColor
+    from PyQt6.QtWidgets import QColorDialog, QWidget
+
+    from pytrackinganalysis.apps.plot_editor import ColorButton
+
+    seen = {}
+
+    def _get_color(initial, parent, *_args):
+        seen["parent"] = parent
+        picked = QColor("#ff0000")
+        picked.setAlpha(initial.alpha())     # what the real dialog does
+        return picked
+
+    monkeypatch.setattr(QColorDialog, "getColor", staticmethod(_get_color))
+    host = QWidget()
+    swatch = ColorButton("none", host)
+    swatch._pick()
+    assert swatch.color() == "#ff0000"
+    assert seen["parent"] is host
+
+
 def test_editor_round_trips_text_color_and_pvalue_size(editor):
     editor.text_color.set_color("#222222")
     editor.p_value_pt.setValue(6.0)

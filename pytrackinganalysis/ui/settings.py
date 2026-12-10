@@ -13,17 +13,16 @@ every test — is obeyed whenever this module was first imported.
 from __future__ import annotations
 
 import json
-import os
 from pathlib import Path
 from typing import Any
 
-from ..io_utils import atomic_write_text
+from ..io_utils import atomic_write_text, user_config_dir
 
 def config_dir() -> Path:
-    """Where the preferences live. An empty ``XDG_CONFIG_HOME`` counts as
-    unset, as the XDG rule says — never as the current directory."""
-    base = os.environ.get("XDG_CONFIG_HOME") or str(Path.home() / ".config")
-    return Path(base) / "pytrackinganalysis"
+    """Where the preferences live. An empty or relative ``XDG_CONFIG_HOME``
+    counts as unset, as the XDG rule says — never as the current directory
+    (:func:`~pytrackinganalysis.io_utils.user_config_dir`)."""
+    return user_config_dir()
 
 
 def config_file() -> Path:

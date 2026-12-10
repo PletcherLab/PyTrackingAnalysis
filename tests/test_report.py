@@ -50,6 +50,35 @@ def test_long_monospaced_line_is_wrapped_not_clipped():
     assert all(len(line) <= rb._MONO_WRAP for line in wrapped.splitlines())
 
 
+def test_the_pdf_backend_collapses_consecutive_page_breaks():
+    """Two PageBreaks in a row render a page holding nothing but the running
+    header and footer. A caller cannot see from the model that a divider
+    starts its own page, so writing the break by hand has to be harmless.
+    (pySurv's fix, carried 2026-12-10.)"""
+    from reportlab.platypus import PageBreak
+
+    from pytrackinganalysis.report.backends import reportlab_backend as rb
+
+    doubled = m.Report(title="doubled")
+    doubled.add(m.Paragraph("before"))
+    doubled.add(m.PageBreak())
+    doubled.add(m.PageBreak())
+    doubled.add(m.SectionDivider("A section"))
+    doubled.add(m.PageBreak())
+    doubled.add(m.Paragraph("after"))
+
+    flow = rb._blocks_to_flowables(doubled, rb._styles())
+    breaks = [i for i, f in enumerate(flow) if isinstance(f, PageBreak)]
+    assert breaks, "the divider still starts and ends its own page"
+    assert all(b + 1 not in breaks for b in breaks), \
+        "two PageBreaks in a row would render an empty page"
+
+    # A report that opens on a divider does not open on a blank page.
+    opening = m.Report(title="opening").add(m.SectionDivider("First"))
+    flow = rb._blocks_to_flowables(opening, rb._styles())
+    assert not isinstance(flow[0], PageBreak)
+
+
 def test_dispatcher_lists_reportlab_and_rejects_unknown(tmp_path):
     assert "reportlab" in report.available_backends()
     with pytest.raises(ValueError, match="Unknown report backend"):

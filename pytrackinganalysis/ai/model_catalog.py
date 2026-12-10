@@ -12,11 +12,10 @@ degrade, they never block).
 from __future__ import annotations
 
 import json
-import os
 from datetime import datetime
 from pathlib import Path
 
-from ..io_utils import atomic_write_text
+from ..io_utils import atomic_write_text, user_config_dir
 from .base import AISummarizer
 
 #: A cache older than this is refreshed when the AI Summary dialog opens.
@@ -24,9 +23,8 @@ TTL_DAYS = 30.0
 
 def cache_file() -> Path:
     """Beside ``ui.json``, worked out on every call for the same reason
-    (:func:`~pytrackinganalysis.ui.settings.config_dir`)."""
-    base = os.environ.get("XDG_CONFIG_HOME") or str(Path.home() / ".config")
-    return Path(base) / "pytrackinganalysis" / "ai_models.json"
+    (:func:`~pytrackinganalysis.io_utils.user_config_dir`)."""
+    return user_config_dir() / "ai_models.json"
 
 
 def _load() -> dict:

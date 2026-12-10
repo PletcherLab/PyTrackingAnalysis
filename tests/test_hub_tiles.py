@@ -60,6 +60,33 @@ def _fake_exp(name="Rep1", tracking=None, n_total=None, excluded=None,
     return exp
 
 
+def _press_on(widget):
+    """A left press delivered to *widget*, as the application filter hands it
+    to ``_handle_click_away``: local coordinates on a spot the open panel
+    does not cover (unless *widget* is in that panel), and global ones that
+    point at nothing, as a Wayland session effectively gives them."""
+    from PyQt6.QtCore import QEvent, QPoint, QPointF, QRect, Qt
+    from PyQt6.QtGui import QMouseEvent
+
+    hub = widget.window()
+    spot = widget.rect().center()
+    key = getattr(hub, "_open_panel_key", None)
+    panel = hub._panels.get(key) if key is not None else None
+    if (panel is not None and panel.isVisible() and widget is not panel
+            and not panel.isAncestorOf(widget)):
+        covered = QRect(panel.mapTo(hub, QPoint(0, 0)), panel.size())
+        spots = [QPoint(x, y) for x in range(2, max(3, widget.width()), 10)
+                 for y in (widget.height() // 2, 2)]
+        spot = next(p for p in spots if not covered.contains(widget.mapTo(hub, p)))
+    return QMouseEvent(QEvent.Type.MouseButtonPress, QPointF(spot),
+                       QPointF(-100000, -100000), Qt.MouseButton.LeftButton,
+                       Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier)
+
+
+def _click_away(hub, widget):
+    hub._handle_click_away(widget, _press_on(widget))
+
+
 def _accept_preflight(monkeypatch, keys=None, apply_removals=True):
     """Run the real preflight dialog but never block on it (ADR-0011).
 
@@ -342,45 +369,69 @@ def test_expanding_the_group_closes_an_open_container_panel(hub, qapp):
         qapp.processEvents()
 
 
-def test_a_click_on_the_output_collapses_the_sub_strip(hub, monkeypatch, qapp):
+def test_a_click_on_the_output_collapses_the_sub_strip(hub, qapp):
     """Click-away folds the sub-strip like it closes a panel — with a
     sub-tile panel open or without one; a click on the ribbon does not."""
-    from PyQt6.QtCore import QPointF
-    from PyQt6.QtWidgets import QApplication
-
-    class _Press:
-        def globalPosition(self):
-            return QPointF(0, 0)
-
-    def _clicking(widget):
-        monkeypatch.setattr(QApplication, "widgetAt",
-                            staticmethod(lambda _p: widget))
-
     hub._exp = _fake_exp()
     hub._refresh_tiles()
     hub._toggle_experiment()
     hub._toggle_panel("analyze")
     qapp.processEvents()
 
-    _clicking(hub._tiles["scripts"])          # on the sub-strip: stays
-    hub._handle_click_away(_Press())
+    _click_away(hub, hub._tiles["scripts"])   # on the sub-strip: stays
     assert hub._experiment_expanded
     assert hub._open_panel_key == "analyze"
 
-    _clicking(hub._log)                       # the output: both go
-    hub._handle_click_away(_Press())
+    _click_away(hub, hub._log)                # the output: both go
     assert hub._open_panel_key is None
     assert not hub._experiment_expanded
     assert not hub._sub_strip.isVisible()
 
     hub._toggle_experiment()                  # expanded, no panel
     qapp.processEvents()
-    _clicking(hub._tiles["experiment"])
-    hub._handle_click_away(_Press())
+    _click_away(hub, hub._tiles["experiment"])
     assert hub._experiment_expanded
-    _clicking(hub._err_log)
-    hub._handle_click_away(_Press())
+    _click_away(hub, hub._err_log)
     assert not hub._experiment_expanded
+
+
+def test_a_sub_tile_press_opens_its_panel_without_trusting_global_coordinates(
+        hub, qapp):
+    """A tile press that went unaccepted was re-delivered to every ancestor,
+    and by then its handler had swapped panels; the click-away filter, which
+    asked QApplication.widgetAt for the global point (nothing, on Wayland),
+    judged each delivery afresh. The tile accepts the press now, and the
+    filter hit-tests in window coordinates from the receiver. (pySurv's and
+    pyEggs's fix, carried 2026-12-10.)"""
+    from PyQt6.QtWidgets import QApplication
+
+    app = QApplication.instance()
+    hub._exp = _fake_exp()
+    hub._refresh_tiles()
+    for key in SUBTILES:
+        hub._close_panel()
+        if not hub._experiment_expanded:
+            hub._toggle_experiment()
+        qapp.processEvents()
+        press = _press_on(hub._tiles[key])
+        app.sendEvent(hub._tiles[key], press)   # through the app's filter
+        qapp.processEvents()
+        assert press.isAccepted(), key
+        assert hub._open_panel_key == key, key
+        assert hub._panels[key].isVisible(), key
+        assert hub._experiment_expanded, key
+
+    ## A press that really lands outside still closes, coordinates or not:
+    ## the receiver says where it went.
+    app.sendEvent(hub._log, _press_on(hub._log))
+    qapp.processEvents()
+    assert hub._open_panel_key is None
+    assert not hub._experiment_expanded
+
+    ## The native-window delivery that precedes the widget one is not a hit.
+    hub._open_panel("batch")
+    hub._handle_click_away(hub.windowHandle(), None)
+    assert hub._open_panel_key == "batch"
 
 
 def test_unloading_the_experiment_collapses_the_sub_strip(hub, qapp):
@@ -592,74 +643,46 @@ def test_a_panel_survives_running_a_task(hub, qapp):
     assert hub._open_panel_key == "analyze"   # still open when it finishes
 
 
-def test_a_click_on_the_output_closes_the_panel_but_the_strip_does_not(
-        hub, monkeypatch):
+def test_a_click_on_the_output_closes_the_panel_but_the_strip_does_not(hub):
     """The three ways out: the same tile, another tile, or a click on the
     background. Clicks on the strip or inside the panel are not one of them."""
-    from PyQt6.QtCore import QPointF
-    from PyQt6.QtWidgets import QApplication
-
-    class _Press:
-        def globalPosition(self):
-            return QPointF(0, 0)
-
-    def _clicking(widget):
-        monkeypatch.setattr(QApplication, "widgetAt",
-                            staticmethod(lambda _p: widget))
-
     hub._open_panel("analyze")
-    _clicking(hub._panels["analyze"])         # inside the panel: stays open
-    hub._handle_click_away(_Press())
+    _click_away(hub, hub._panels["analyze"])  # inside the panel: stays open
     assert hub._open_panel_key == "analyze"
 
-    _clicking(hub._tiles["plots"])            # on the strip: the tile decides
-    hub._handle_click_away(_Press())
+    _click_away(hub, hub._tiles["plots"])     # on the strip: the tile decides
     assert hub._open_panel_key == "analyze"
 
-    _clicking(hub._log)                       # the output area: closes
-    hub._handle_click_away(_Press())
+    _click_away(hub, hub._log)                # the output area: closes
     assert hub._open_panel_key is None
 
 
 def test_batch_panel_stays_open_through_dialog_and_non_output_clicks(
-        hub, monkeypatch):
-    from PyQt6.QtCore import QPointF
-    from PyQt6.QtWidgets import QApplication, QDialog, QPushButton, QWidget
-
-    class _Press:
-        def globalPosition(self):
-            return QPointF(0, 0)
-
-    def _clicking(widget):
-        monkeypatch.setattr(QApplication, "widgetAt",
-                            staticmethod(lambda _p: widget))
+        hub, qapp):
+    from PyQt6.QtWidgets import QDialog, QPushButton, QWidget
 
     hub._open_panel("batch")
     dialog = QDialog(hub)
     button = QPushButton("Close", dialog)
-    _clicking(button)                         # child dialog: stays open
-    hub._handle_click_away(_Press())
+    _click_away(hub, button)                  # child dialog: stays open
     assert hub._open_panel_key == "batch"
 
     # App chrome is not an explicit return to the output/errors/analysis dock.
-    _clicking(hub._status_panel)
-    hub._handle_click_away(_Press())
+    _click_away(hub, hub._status_panel)
     assert hub._open_panel_key == "batch"
 
-    _clicking(hub._log)                       # Output tab content: closes
-    hub._handle_click_away(_Press())
+    _click_away(hub, hub._log)                # Output tab content: closes
     assert hub._open_panel_key is None
 
     hub._open_panel("batch")
-    _clicking(hub._err_log)                   # Errors tab content: closes
-    hub._handle_click_away(_Press())
+    _click_away(hub, hub._err_log)            # Errors tab content: closes
     assert hub._open_panel_key is None
 
     hub._open_panel("batch")
     analysis = QWidget()
     hub._plot_dock.add_widget("Analysis", analysis)
-    _clicking(analysis)                       # analysis tab content: closes
-    hub._handle_click_away(_Press())
+    qapp.processEvents()
+    _click_away(hub, analysis)                # analysis tab content: closes
     assert hub._open_panel_key is None
 
 

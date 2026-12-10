@@ -72,6 +72,7 @@ from ..ui import (
     set_windows_app_id,
 )
 from ..ui import settings as ui_settings
+from .common import install_excepthook
 from ._config_tabs import (
     AboutTab,
     CountingRegionsTab,
@@ -1144,6 +1145,7 @@ def main() -> int:
     person, rest = take_person(sys.argv[1:])
     initial = rest[0] if rest else None
     win = ConfigEditorWindow(initial_path=initial, person=person)
+    install_excepthook(win)
     win.show()
     return app.exec()
 

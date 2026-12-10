@@ -432,3 +432,35 @@ def test_table_model_sort_ignores_an_out_of_range_column(qapp):
     model = DataFrameModel(pd.DataFrame({"A": [1, 2]}))
     model.sort(9)  # must not raise
     assert list(model.dataframe()["A"]) == [1, 2]
+
+
+def test_recolouring_an_empty_table_sends_no_invalid_range(qapp):
+    """A range from index(0, 0) of an empty model is invalid, and Qt prints
+    "dataChanged() called with an invalid index range". (pyEggs's fix,
+    carried 2026-12-10.)"""
+    from PyQt6.QtCore import qInstallMessageHandler
+    from PyQt6.QtWidgets import QTableView
+
+    from pytrackinganalysis.ui.table_model import DataFrameModel
+
+    model = DataFrameModel(pd.DataFrame(columns=["a", "b"]))
+    view = QTableView()
+    view.setModel(model)
+    view.show()
+    qapp.processEvents()
+    ranges = []
+    model.dataChanged.connect(
+        lambda top, bottom, roles: ranges.append((top.isValid(), bottom.isValid())))
+    messages = []
+    previous = qInstallMessageHandler(lambda mode, context, text: messages.append(text))
+    try:
+        model.set_row_color(lambda row: None)
+        qapp.processEvents()
+        model.set_dataframe(pd.DataFrame({"a": [1, 2], "b": [3, 4]}))
+        model.set_row_color(lambda row: None)
+        qapp.processEvents()
+    finally:
+        qInstallMessageHandler(previous)
+        view.close()
+    assert ranges == [(True, True)]
+    assert not [text for text in messages if "invalid index range" in text]

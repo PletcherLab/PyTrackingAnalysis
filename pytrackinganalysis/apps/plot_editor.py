@@ -51,6 +51,7 @@ from .. import pubfigures as pf
 from ..help import HelpButton, make_topbar_help_button
 from ..ui import TopBar, app_icon, apply_theme, set_windows_app_id
 from ..ui import settings as ui_settings
+from .common import install_excepthook
 
 
 
@@ -117,8 +118,18 @@ class ColorButton(QPushButton):
             f"border-radius: 3px; }}")
 
     def _pick(self) -> None:
+        ## A swatch with no colour opens opaque: the dialog carries its alpha
+        ## through a pick, so starting from "none" (alpha 0) turned every
+        ## colour chosen into "none". Transparency stays one slider away.
+        ## (Carried from pySurv/pyEggs, 2026-12-10.)
+        initial = self._qcolor()
+        if self._color in ("", "none"):
+            initial.setAlpha(255)
+        ## Parented to the window, not this button: a widget's stylesheet
+        ## cascades to its children, and the swatch's QPushButton rule
+        ## would repaint the dialog's OK/Cancel in the swatch colour.
         chosen = QColorDialog.getColor(
-            self._qcolor(), self, "Pick color (alpha 0 = transparent)",
+            initial, self.window(), "Pick color (alpha 0 = transparent)",
             QColorDialog.ColorDialogOption.ShowAlphaChannel)
         if not chosen.isValid():
             return
@@ -1027,6 +1038,7 @@ def main() -> int:
 
     initial = sys.argv[1] if len(sys.argv) > 1 else None
     win = PlotEditorWindow(initial_path=initial)
+    install_excepthook(win)
     win.show()
     return app.exec()
 

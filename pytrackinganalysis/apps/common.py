@@ -14,7 +14,7 @@ import traceback
 from contextlib import contextmanager
 from typing import Any, Callable, Iterable
 
-from PyQt6.QtCore import QThread, pyqtSignal
+from PyQt6.QtCore import QObject, QThread, pyqtSignal
 
 
 # ---------------------------------------------------------------------------
@@ -181,6 +181,68 @@ def shutdown_worker(worker: QThread | None, *, timeout_ms: int = 30_000) -> bool
     except RuntimeError:
         # Underlying C++ object already gone — nothing left to wait for.
         return True
+
+
+# ---------------------------------------------------------------------------
+# Uncaught exceptions
+# ---------------------------------------------------------------------------
+
+class _ExceptionRelay(QObject):
+    """Carries an uncaught exception to its window, on the GUI thread.
+
+    A signal, because ``sys.excepthook`` runs in whatever thread raised: the
+    relay lives in the GUI thread, so an emit from elsewhere is queued there
+    rather than touching a widget off-thread."""
+
+    raised = pyqtSignal(str, str)
+
+    def __init__(self, window, log: Callable[[str], None] | None) -> None:
+        super().__init__(window)   # parented: gone with its window
+        self._window = window
+        self._log = log
+        self.raised.connect(self._show)
+
+    def _show(self, summary: str, details: str) -> None:
+        if self._log is not None:
+            self._log("Unexpected error — the action was abandoned, and the "
+                      "window carries on:\n" + details)
+        else:
+            self._window.statusBar().showMessage(
+                f"{summary} (details on the terminal)", 30_000)
+
+
+def install_excepthook(window, log: Callable[[str], None] | None = None) -> None:
+    """Log uncaught exceptions instead of losing the app to them.
+
+    PyQt6 treats an exception escaping a slot as fatal and aborts the process
+    when ``sys.excepthook`` is the default, so one unexpected error in a
+    button handler took every open window down with it. The handler that
+    raised is abandoned; the window stays up. The traceback goes to stderr,
+    and to *log* (a window's Errors tab) when given, else one line to the
+    window's status bar.
+
+    pySurv's and pyEggs's ``install_excepthook``, carried 2026-12-10 (see
+    MIRRORED.md); one copy here for all four windows.
+    """
+    relay = _ExceptionRelay(window, log)
+
+    def _hook(exc_type, exc, tb) -> None:
+        if issubclass(exc_type, KeyboardInterrupt):
+            sys.__excepthook__(exc_type, exc, tb)
+            return
+        text = "".join(traceback.format_exception(exc_type, exc, tb)).rstrip()
+        try:
+            stream = sys.__stderr__ or sys.stderr
+            stream.write(text + "\n")
+            stream.flush()
+        except Exception:  # noqa: BLE001 - no console (pythonw) is fine
+            pass
+        try:
+            relay.raised.emit(f"Unexpected error: {exc_type.__name__}: {exc}", text)
+        except RuntimeError:                      # the window is already gone
+            pass
+
+    sys.excepthook = _hook
 
 
 # ---------------------------------------------------------------------------

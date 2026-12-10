@@ -8,6 +8,7 @@ that the expected answer can be worked out by hand.
 from __future__ import annotations
 
 import os
+import sys
 
 # Must be set before anything imports Qt or pyplot: the suite runs without a
 # display, and a windowing backend would either fail or block on a dialog.
@@ -32,6 +33,14 @@ def _isolated_ui_settings(tmp_path_factory, monkeypatch):
     temporary folders into the user's real
     ``~/.config/pytrackinganalysis/ui.json``."""
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path_factory.mktemp("xdg")))
+
+
+@pytest.fixture(autouse=True)
+def _restore_excepthook(monkeypatch):
+    """Every window's ``main()`` installs a process-wide ``sys.excepthook``
+    (``apps.common.install_excepthook``); a test that runs one must not leave
+    it behind, or an error in a later test's slot would be logged, not seen."""
+    monkeypatch.setattr(sys, "excepthook", sys.excepthook)
 
 
 DEFAULT_MINUTES = (0.0, 1.0, 2.0)

@@ -527,6 +527,27 @@ def test_an_atomic_write_keeps_the_files_permissions(tmp_path):
         os.umask(mask)
 
 
+@pytest.mark.skipif(os.name != "posix", reason="POSIX permission bits")
+def test_an_atomic_write_never_touches_the_umask(tmp_path, monkeypatch):
+    """The umask is process-wide: setting it to 0 for a moment to read it
+    left any file another thread created in that moment world-writable.
+    (pyEggs's fix, carried 2026-12-10.)"""
+    from pytrackinganalysis.io_utils import atomic_write_text
+
+    mask = os.umask(0o022)
+    os.umask(mask)
+
+    def changed(_new):
+        raise AssertionError("os.umask is process-wide: changing it races other threads")
+
+    monkeypatch.setattr(os, "umask", changed)
+    target = tmp_path / "tracking_config.yaml"
+    atomic_write_text(target, lambda handle: handle.write("a: 1\n"))
+    assert stat.S_IMODE(target.stat().st_mode) == 0o666 & ~mask
+    assert target.read_text() == "a: 1\n"
+    assert [p.name for p in tmp_path.iterdir()] == ["tracking_config.yaml"]
+
+
 def test_plot_labels_never_merge_two_treatments():
     """Every factor was cut to three letters before seaborn grouped by the
     label, so 'Yeast 1%' and 'Yeast 5%' were drawn as one strip with one

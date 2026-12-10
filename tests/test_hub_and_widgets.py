@@ -572,6 +572,39 @@ def test_an_empty_config_home_counts_as_unset(monkeypatch):
         "/nonexistent-home/.config/pytrackinganalysis/ui.json")
 
 
+@pytest.mark.parametrize("config_home", ["", "relative/cfg"])
+def test_an_empty_or_relative_config_home_is_ignored_everywhere(
+        tmp_path, monkeypatch, config_home):
+    """The XDG spec ignores an empty or relative XDG_CONFIG_HOME. The AI
+    model cache and the AI keys' .env read it raw, so they landed under
+    whatever folder the app was started from. (pyFLIC's rule, carried
+    2026-12-10.)"""
+    from pytrackinganalysis.ai import base as ai_base
+    from pytrackinganalysis.ai import model_catalog
+    from pytrackinganalysis.ui import settings as ui_settings
+
+    home = tmp_path / "home"
+    start = tmp_path / "start"
+    for root, value in ((home / ".config", "home"), (start, "start"),
+                        (start / "relative" / "cfg", "start")):
+        (root / "pytrackinganalysis").mkdir(parents=True)
+        (root / "pytrackinganalysis" / ".env").write_text(f"PYTRACK_XDG_PROBE={value}\n")
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("XDG_CONFIG_HOME", config_home)
+    monkeypatch.chdir(start)
+
+    folder = home / ".config" / "pytrackinganalysis"
+    assert ui_settings.config_file() == folder / "ui.json"
+    assert model_catalog.cache_file() == folder / "ai_models.json"
+
+    monkeypatch.setattr(ai_base, "_env_loaded", False)
+    try:
+        ai_base.load_api_env()
+        assert os.environ.get("PYTRACK_XDG_PROBE") == "home"
+    finally:
+        os.environ.pop("PYTRACK_XDG_PROBE", None)
+
+
 def test_the_suite_never_writes_the_real_settings():
     """conftest points every test at a folder of its own."""
     from pathlib import Path
@@ -935,6 +968,56 @@ def test_the_hub_opens_under_the_badge(qapp, no_dialogs, monkeypatch):
             assert (window.windowIcon().pixmap(QSize(32, 32), 1.0).toImage()
                     == render_app_badge(32).toImage())
             assert window.windowTitle() == "pyTrack — Analysis Hub"
+        finally:
+            window.close()
+    finally:
+        qapp.setWindowIcon(icon_before)
+        qapp.setDesktopFileName(desktop_file_before)
+
+
+@pytest.mark.parametrize("module_name, window_class, sink", [
+    ("hub", "HubWindow", "errors tab"),
+    ("qc_viewer", "QcViewerWindow", "errors tab"),
+    ("config_editor", "ConfigEditorWindow", "status bar"),
+    ("plot_editor", "PlotEditorWindow", "status bar"),
+])
+def test_every_window_logs_an_uncaught_error_instead_of_aborting(
+        qapp, no_dialogs, monkeypatch, tmp_path, module_name, window_class, sink):
+    """PyQt6 aborts the process when an exception escapes a slot under the
+    default ``sys.excepthook``, so one unexpected error in a button handler
+    took every open window down. Each window's ``main()`` installs a hook
+    that logs it instead. (pySurv's and pyEggs's ``install_excepthook``,
+    carried 2026-12-10.)"""
+    import importlib
+    import sys
+
+    module = importlib.import_module(f"pytrackinganalysis.apps.{module_name}")
+    opened = []
+    monkeypatch.setattr(getattr(module, window_class), "show",
+                        lambda self: opened.append(self))
+    monkeypatch.setattr(module, "apply_theme", lambda *args, **kwargs: None)
+    monkeypatch.setattr(QApplication, "exec", staticmethod(lambda: 0))
+    monkeypatch.setattr(sys, "argv", [f"pytrack-{module_name}"])
+    monkeypatch.delenv("LABHUB_PERSON", raising=False)
+    monkeypatch.chdir(tmp_path)               # no tracking_config.yaml here
+    icon_before, desktop_file_before = qapp.windowIcon(), qapp.desktopFileName()
+    default = sys.excepthook
+    try:
+        assert module.main() == 0
+        (window,) = opened
+        try:
+            assert sys.excepthook is not default
+            try:
+                raise RuntimeError("boom in a slot")
+            except RuntimeError:
+                sys.excepthook(*sys.exc_info())
+            qapp.processEvents()
+            if sink == "errors tab":
+                assert "boom in a slot" in window._err_log.toPlainText()
+                assert "boom in a slot" in window._log.toPlainText()
+            else:
+                assert ("RuntimeError: boom in a slot"
+                        in window.statusBar().currentMessage())
         finally:
             window.close()
     finally:

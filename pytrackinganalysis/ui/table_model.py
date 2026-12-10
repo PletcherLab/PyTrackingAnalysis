@@ -37,6 +37,10 @@ class DataFrameModel(QAbstractTableModel):
 
     def set_row_color(self, row_color: Callable[[int], QColor | None] | None) -> None:
         self._row_color = row_color
+        # An empty table has no cell to refresh; index(0, 0) would be invalid and Qt
+        # warns "dataChanged() called with an invalid index range". (pyEggs's fix.)
+        if self.rowCount() == 0 or self.columnCount() == 0:
+            return
         # Trigger a background-role refresh without rebuilding the whole model.
         top = self.index(0, 0)
         bottom = self.index(max(self.rowCount() - 1, 0), max(self.columnCount() - 1, 0))

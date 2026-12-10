@@ -97,7 +97,7 @@ from ..ui import (
     set_windows_app_id,
 )
 from ..ui import settings as ui_settings
-from .common import TaskWorker, capture_figures, shutdown_worker
+from .common import TaskWorker, capture_figures, install_excepthook, shutdown_worker
 
 
 # Lines like "Saved: /path/to/file.png" come out of the various Experiment
@@ -2792,10 +2792,26 @@ class HubWindow(QMainWindow):
             tile.set_active(False)
         self._open_panel_key = None
 
-    def _handle_click_away(self, event) -> None:
-        ## Click-away closes the open panel — and folds the sub-strip away,
-        ## with or without a panel hanging from it (user feedback
-        ## 2026-08-29). The click itself still lands.
+    def _handle_click_away(self, receiver, event) -> None:
+        """Close the open panel when a press lands outside it.
+
+        Click-away closes the open panel — and folds the sub-strip away,
+        with or without a panel hanging from it (user feedback 2026-08-29).
+        The click itself still lands. Called by :class:`ClickAwayFilter` on
+        GUI-thread mouse presses only, with the object the press is being
+        delivered to.
+
+        The hit test is the press's position in **window** coordinates — its
+        local position mapped up from the receiver — rather than
+        ``QApplication.widgetAt`` of its global position. Window coordinates
+        need no screen position (a Wayland window has none, and the global
+        point then resolves to nothing), and they are the same on every
+        delivery of one press. A control that opens a different panel from
+        its press handler must *accept* the press (see
+        :meth:`StatusTile.mousePressEvent`), or a late delivery arriving after
+        the swap is judged against the new panel. (pySurv's and pyEggs's fix,
+        carried 2026-12-10.)
+        """
         open_key = getattr(self, "_open_panel_key", None)
         expanded = getattr(self, "_experiment_expanded", False)
         if open_key is None and not expanded:
@@ -2803,9 +2819,15 @@ class HubWindow(QMainWindow):
         panel = self._panels.get(open_key) if open_key is not None else None
         if open_key is not None and (panel is None or not panel.isVisible()):
             return
-        widget = QApplication.widgetAt(event.globalPosition().toPoint())
-        if widget is not None and widget.window() is not self:
+        ## The same press reaches the filter addressed to the native QWindow
+        ## before the widget. Only the widget delivery carries a position
+        ## that maps into this window.
+        if not isinstance(receiver, QWidget):
             return
+        if receiver.window() is not self:
+            return
+        point = receiver.mapTo(self, event.position().toPoint())
+        widget = self.childAt(point) or self
         probe = widget
         while probe is not None:
             ## The ribbon covers both strips: a click on a tile (either row)
@@ -5093,6 +5115,7 @@ def main() -> int:
     person, rest = take_person(sys.argv[1:])
     initial = rest[0] if rest else None
     win = HubWindow(initial_project=initial, person=person)
+    install_excepthook(win, win._log_issue)
     win.show()
     return app.exec()
 

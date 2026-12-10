@@ -124,9 +124,9 @@ usually with no test failing in this repository.
      package, file names, column names, record fields and keys.
 6. **Carry no copy of another Lab App.** Never add another lab app as a dependency, import
    one, or vendor its code. The four analysis apps share one small module, `handover.py`,
-   and a few others. pyFLIC's `handover.py` is the original. pySurv and pyEggs list their
-   copies in `MIRRORED.md`; pyTrack's are pinned by its mirror tests (`tests/*_mirror.py`).
-   Keep the copies in step.
+   and a few others. pyFLIC's `handover.py` is the original. Each of the four lists what it
+   copied, and from where, in `MIRRORED.md` (pyTrack's since 2026-12-10). Digest tests
+   (`tests/*_mirror.py`) pin some copies to their source. Keep the copies in step.
 7. **Treat the data contract with LabData as shared.** The files LabData reads from this
    app, and the files it writes for this app to read, are listed in the section for this
    app below and specified in `../labdata_project/specs/SOURCE_FORMATS.md`. Change their

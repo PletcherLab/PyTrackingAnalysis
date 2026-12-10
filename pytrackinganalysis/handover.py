@@ -1,5 +1,5 @@
-# Mirrored from pyflic: pyflic/handover.py, as it stood on 2026-11-27.  It was
-# copied before it was committed there: name the commit here once it exists.
+# Mirrored from pyflic: pyflic/handover.py at e4921bc.  It was copied on
+# 2026-11-27, before that commit, which holds the same text.
 #
 # pyflic is the origin of this module, and this file is the verbatim copy its
 # docstring mentions.  Change the module there, then copy it over this one
