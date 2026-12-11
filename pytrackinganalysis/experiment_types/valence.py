@@ -16,6 +16,7 @@ _LIGHT_ALIAS = "Light, Left1, Left2, Left3, Right4, Right5, Right6"
 _NOLIGHT_ALIAS = "NoLight, Right1, Right2, Right3, Left4, Left5, Left6"
 # Arena Max: the first 18 wells face the opposite way, so their X axis is
 # flipped (-1) to orient Light consistently; the rest are +1. Colosseum: all +1.
+# Those 18 are the rig's left side (T_0..T_17); the rest are its right side.
 _MAX_XFLIP_COUNT = 18
 
 
@@ -70,6 +71,17 @@ class ValenceExperimentType(ExperimentType):
         return {name: {"x_location_multiplier": -1 if i < flip else 1,
                        "y_location_multiplier": 1}
                 for i, name in enumerate(names)}
+
+    def rig_sides(self, rig) -> dict[str, list[str]] | None:
+        """Arena Max's two sides: the left (T_0..T_17, the wells whose X axis
+        is flipped) and the right (T_18..T_35). The report draws each side's
+        flies with its own marker, so a difference between the sides shows.
+        The Colosseum and the Small Arena have no sides."""
+        if config_validation.normalize_rig(rig) != "arena_max":
+            return None
+        names = self.regions_for_rig(rig)
+        return {"Left": names[:_MAX_XFLIP_COUNT],
+                "Right": names[_MAX_XFLIP_COUNT:]}
 
     def report_intro(self) -> str:
         return ("A two-choice light-preference (valence) assay. Positive PI means "

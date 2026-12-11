@@ -78,6 +78,124 @@ def _add_pi_colorbar(fig, ax, label):
     cbar.outline.set_visible(False)
 
 
+# A rig split into sides (Valence on Arena Max: T_0..T_17 left, T_18..T_35
+# right) draws each side's flies with its own marker, so a difference between
+# the sides shows in every per-fly figure. A fly in no side's regions (none
+# on a valid plate) is a square, so it is never mistaken for either side.
+_SIDE_MARKERS = ("o", "^")
+_SIDE_SHAPES = {"o": "circles", "^": "triangles"}
+# A triangle fills less of its box than a circle: scaled up to look the same.
+_SIDE_AREA = {"^": 1.4}
+_NO_SIDE_MARKER = "s"
+
+
+class _RigSides:
+    """Which side of the rig a fly is on, and the marker it is drawn with."""
+
+    def __init__(self, sides: dict):
+        self.regions = {str(side): [str(r) for r in regions]
+                        for side, regions in sides.items() if regions}
+        self.markers = {side: _SIDE_MARKERS[i % len(_SIDE_MARKERS)]
+                        for i, side in enumerate(self.regions)}
+        self._cache: dict = {}
+
+    def side_of(self, name):
+        """The side tracker (or region) *name* is on, else ``None``."""
+        name = str(name)
+        if name not in self._cache:
+            self._cache[name] = next(
+                (side for side, regions in self.regions.items()
+                 if any(removals.name_in_region(name, r) for r in regions)),
+                None)
+        return self._cache[name]
+
+    def marker(self, side) -> str:
+        return self.markers.get(side, _NO_SIDE_MARKER)
+
+    def ordered(self, drawn) -> list:
+        """The sides in *drawn*, plate order first, ``None`` last."""
+        return [s for s in [*self.regions, None] if s in drawn]
+
+    def label(self, side) -> str:
+        if side is None:
+            return "No side"
+        regions = self.regions[side]
+        return f"{side} ({regions[0]}–{regions[-1]})"
+
+    def caption(self, drawn) -> str:
+        """The sentence a figure's caption gains: what each marker means."""
+        parts = [f"{_SIDE_SHAPES.get(self.marker(side), 'markers')} = "
+                 f"{side.lower()} side of the rig ({self.regions[side][0]}–"
+                 f"{self.regions[side][-1]})"
+                 for side in self.ordered(drawn) if side is not None]
+        if None in drawn:
+            parts.append("squares = a region on neither side")
+        if not parts:
+            return ""
+        text = "; ".join(parts)
+        return " " + text[0].upper() + text[1:] + "."
+
+
+def _rig_sides(experiment):
+    """The experiment's rig split into sides, from its Experiment Type (only
+    Valence on Arena Max has sides), or ``None``."""
+    rig_sides = getattr(getattr(experiment, "experiment_type", None),
+                        "rig_sides", None)
+    if rig_sides is None:
+        return None
+    try:
+        sides = rig_sides(_global_cfg(experiment).get("tracking_rig"))
+    except Exception:  # noqa: BLE001
+        return None
+    return _RigSides(sides) if isinstance(sides, dict) and sides else None
+
+
+def _point_names(frame: pd.DataFrame) -> pd.Series:
+    """Each row's tracker name (else its region), for finding its side."""
+    for col in ("Name", "TrackingRegion"):
+        if col in frame.columns:
+            return frame[col].astype(str)
+    return pd.Series([""] * len(frame), index=frame.index)
+
+
+def _scatter_by_side(ax, x, vals, names, sides, **style) -> set:
+    """Scatter one group's points. With *sides*, each fly takes its side's
+    marker; returns the sides drawn (empty without *sides*)."""
+    if sides is None:
+        ax.scatter(x, vals, **style)
+        return set()
+    marks = [sides.side_of(n) for n in names]
+    drawn = set(marks)
+    for side in sides.ordered(drawn):
+        sel = np.array([s == side for s in marks])
+        marker = sides.marker(side)
+        ax.scatter(x[sel], vals[sel], marker=marker,
+                   **{**style, "s": style.get("s", 16) * _SIDE_AREA.get(marker, 1)})
+    return drawn
+
+
+def _add_side_legend(fig, sides, drawn):
+    """The marker key, one row above the figure's top right — outside every
+    panel, so it never covers data or another legend."""
+    if sides is None or not drawn:
+        return
+    from matplotlib.lines import Line2D
+    handles = [Line2D([], [], linestyle="none", marker=sides.marker(side),
+                      markersize=5.5 * _SIDE_AREA.get(sides.marker(side), 1) ** 0.5,
+                      markerfacecolor=_MUTED,
+                      markeredgecolor="white", markeredgewidth=0.4,
+                      label=sides.label(side))
+               for side in sides.ordered(drawn)]
+    fig.legend(handles=handles, loc="lower right", bbox_to_anchor=(1.0, 1.0),
+               ncol=len(handles), frameon=False, fontsize=8,
+               handletextpad=0.3, columnspacing=1.2)
+
+
+def _side_caption(caption, sides, drawn) -> str:
+    return caption + sides.caption(drawn) if sides is not None and drawn \
+        else caption
+
+
 def _style_ax(ax):
     ax.set_facecolor("white")
     ax.grid(True, axis="y", color=_GRID, linewidth=0.7)
@@ -127,19 +245,25 @@ def _sem(vals) -> float:
 
 
 def _strip_panel(ax, summary, metric, treatments, ylabel, ylim=None,
-                 ref_line=None):
+                 ref_line=None, sides=None) -> set:
     """One metric-by-treatment panel: jittered points plus a mean bar with SEM
-    whiskers per group."""
+    whiskers per group. With *sides* each fly takes its side's marker; returns
+    the sides drawn."""
     _style_ax(ax)
     rng = np.random.default_rng(0)
+    drawn: set = set()
     for i, treat in enumerate(treatments):
         mask = summary["Treatment"].astype(str).str.strip() == treat
-        vals = _numeric(summary[mask], metric).dropna().values
+        values = _numeric(summary[mask], metric)
+        vals = values.dropna().values
         color = _TREAT_PALETTE[i % len(_TREAT_PALETTE)]
         if len(vals):
             x = i + (rng.random(len(vals)) - 0.5) * 0.28
-            ax.scatter(x, vals, s=16, color=color, alpha=0.65,
-                       edgecolor="white", linewidth=0.4, zorder=3)
+            names = (_point_names(summary[mask])[values.notna()].values
+                     if sides is not None else None)
+            drawn |= _scatter_by_side(
+                ax, x, vals, names, sides, s=16, color=color, alpha=0.65,
+                edgecolor="white", linewidth=0.4, zorder=3)
             mean = float(np.mean(vals))
             ax.hlines(mean, i - 0.28, i + 0.28, color=_MEAN_COLOR,
                       linewidth=2.2, zorder=4)
@@ -157,6 +281,7 @@ def _strip_panel(ax, summary, metric, treatments, ylabel, ylim=None,
     ax.set_ylabel(ylabel, fontsize=9, color=_INK)
     if ylim is not None:
         ax.set_ylim(*ylim)
+    return drawn
 
 
 def _activity_panel(ax, summary, treatments):
@@ -201,22 +326,28 @@ def _phase_label(window) -> str:
 
 
 def _treatment_dot_panel(ax, sub, metric, treatments, ylim=None, ref_line=None,
-                         threshold=None):
+                         threshold=None, sides=None) -> set:
     """One facet's panel: per-treatment jittered dots with a mean point and SEM
     bars overlaid. *sub* is the summary already restricted to one facet window.
 
     ``threshold`` draws a dashed criterion line (e.g. the Low-Transition
-    Exclusion's ``min_transitions``) so the cut is visually auditable."""
+    Exclusion's ``min_transitions``) so the cut is visually auditable. With
+    *sides* each fly takes its side's marker; returns the sides drawn."""
     _style_ax(ax)
     rng = np.random.default_rng(0)
+    drawn: set = set()
     for i, treat in enumerate(treatments):
         mask = sub["Treatment"].astype(str).str.strip() == treat
-        vals = _numeric(sub[mask], metric).dropna().values
+        values = _numeric(sub[mask], metric)
+        vals = values.dropna().values
         color = _TREAT_PALETTE[i % len(_TREAT_PALETTE)]
         if len(vals):
             x = i + (rng.random(len(vals)) - 0.5) * 0.32
-            ax.scatter(x, vals, s=14, color=color, alpha=0.55,
-                       edgecolor="white", linewidth=0.35, zorder=3)
+            names = (_point_names(sub[mask])[values.notna()].values
+                     if sides is not None else None)
+            drawn |= _scatter_by_side(
+                ax, x, vals, names, sides, s=14, color=color, alpha=0.55,
+                edgecolor="white", linewidth=0.35, zorder=3)
             ax.errorbar(i, float(np.mean(vals)), yerr=_sem(vals), fmt="D",
                         color=_MEAN_COLOR, markersize=4.5, elinewidth=1.5,
                         capsize=3.5, zorder=5)
@@ -234,6 +365,7 @@ def _treatment_dot_panel(ax, sub, metric, treatments, ylim=None, ref_line=None,
     ax.set_xlim(-0.6, len(treatments) - 0.4)
     if ylim is not None:
         ax.set_ylim(*ylim)
+    return drawn
 
 
 def build_analysis_figures(experiment) -> list[m.Figure]:
@@ -251,23 +383,28 @@ def build_analysis_figures(experiment) -> list[m.Figure]:
     treatments = _treatments(summary)
     if not treatments:
         return blocks
+    sides = _rig_sides(experiment)
 
     # --- Choice / preference (two-choice tracker & counter) ----------------
     if {"FinalPI", "FinalPercentage"} & set(summary.columns):
         try:
             fig, axes = plt.subplots(1, 2, figsize=(9, 4.2))
-            _strip_panel(axes[0], summary, "FinalPI", treatments,
-                         "Final PI", ylim=(-1.05, 1.05), ref_line=0.0)
+            drawn = _strip_panel(axes[0], summary, "FinalPI", treatments,
+                                 "Final PI", ylim=(-1.05, 1.05), ref_line=0.0,
+                                 sides=sides)
             axes[0].set_title("Preference index", fontsize=10, color=_INK)
-            _strip_panel(axes[1], summary, "FinalPercentage", treatments,
-                         "Final percentage", ylim=(-0.02, 1.02), ref_line=0.5)
+            drawn |= _strip_panel(axes[1], summary, "FinalPercentage",
+                                  treatments, "Final percentage",
+                                  ylim=(-0.02, 1.02), ref_line=0.5, sides=sides)
             axes[1].set_title("Percentage in region 1", fontsize=10, color=_INK)
             fig.tight_layout()
+            _add_side_legend(fig, sides, drawn)
             blocks.append(_fig_to_block(
                 fig, title="Choice",
-                caption="Per-animal final preference index and percentage by "
-                        "treatment. Red bar = group mean; dashed line = "
-                        "indifference."))
+                caption=_side_caption(
+                    "Per-animal final preference index and percentage by "
+                    "treatment. Red bar = group mean; dashed line = "
+                    "indifference.", sides, drawn)))
         except Exception:  # noqa: BLE001
             plt.close("all")
 
@@ -279,8 +416,8 @@ def build_analysis_figures(experiment) -> list[m.Figure]:
             ncols = 2 if has_activity else 1
             fig, axes = plt.subplots(1, ncols, figsize=(4.6 * ncols, 4.2),
                                      squeeze=False)
-            _strip_panel(axes[0][0], summary, "TotalDistancePerMin", treatments,
-                         "Distance (mm/min)")
+            drawn = _strip_panel(axes[0][0], summary, "TotalDistancePerMin",
+                                 treatments, "Distance (mm/min)", sides=sides)
             axes[0][0].set_title("Locomotion", fontsize=10, color=_INK)
             if has_activity:
                 ok = _activity_panel(axes[0][1], summary, treatments)
@@ -288,10 +425,13 @@ def build_analysis_figures(experiment) -> list[m.Figure]:
                 if not ok:
                     axes[0][1].set_visible(False)
             fig.tight_layout()
+            _add_side_legend(fig, sides, drawn)
             blocks.append(_fig_to_block(
                 fig, title="Locomotion & activity",
-                caption="Distance travelled per minute (red bar = group mean) "
-                        "and mean activity composition by treatment."))
+                caption=_side_caption(
+                    "Distance travelled per minute (red bar = group mean) "
+                    "and mean activity composition by treatment.",
+                    sides, drawn)))
         except Exception:  # noqa: BLE001
             plt.close("all")
 
@@ -299,13 +439,16 @@ def build_analysis_figures(experiment) -> list[m.Figure]:
     if "AvgAdjX_mm" in summary.columns:
         try:
             fig, ax = plt.subplots(figsize=(5.2, 4.2))
-            _strip_panel(ax, summary, "AvgAdjX_mm", treatments,
-                         "Adjusted X (mm)", ref_line=0.0)
+            drawn = _strip_panel(ax, summary, "AvgAdjX_mm", treatments,
+                                 "Adjusted X (mm)", ref_line=0.0, sides=sides)
             ax.set_title("Position preference", fontsize=10, color=_INK)
             fig.tight_layout()
+            _add_side_legend(fig, sides, drawn)
             blocks.append(_fig_to_block(
                 fig, title="Adjusted X position",
-                caption="Mean polarity-adjusted X position by treatment."))
+                caption=_side_caption(
+                    "Mean polarity-adjusted X position by treatment.",
+                    sides, drawn)))
         except Exception:  # noqa: BLE001
             plt.close("all")
 
@@ -317,17 +460,21 @@ def build_analysis_figures(experiment) -> list[m.Figure]:
             ncols = len(interacting_cols)
             fig, axes = plt.subplots(1, ncols, figsize=(4.6 * ncols, 4.2),
                                      squeeze=False)
+            drawn = set()
             for j, col in enumerate(interacting_cols):
                 dist = col.rsplit("_", 1)[-1]
-                _strip_panel(axes[0][j], summary, col, treatments,
-                             "Fraction of frames", ylim=(-0.02, 1.02))
+                drawn |= _strip_panel(axes[0][j], summary, col, treatments,
+                                      "Fraction of frames", ylim=(-0.02, 1.02),
+                                      sides=sides)
                 axes[0][j].set_title(f"Interacting < {dist} mm", fontsize=10,
                                      color=_INK)
             fig.tight_layout()
+            _add_side_legend(fig, sides, drawn)
             blocks.append(_fig_to_block(
                 fig, title="Social interactions",
-                caption="Fraction of valid frames spent within each interaction "
-                        "distance, by treatment."))
+                caption=_side_caption(
+                    "Fraction of valid frames spent within each interaction "
+                    "distance, by treatment.", sides, drawn)))
         except Exception:  # noqa: BLE001
             plt.close("all")
 
@@ -395,6 +542,8 @@ def build_faceted_figures(experiment) -> list[m.Figure]:
             if end != float("inf") and float(end) > float(start):
                 threshold_rate = threshold / (float(end) - float(start))
 
+    sides = _rig_sides(experiment)
+
     def _facet_figure(metric, ylabel, title, caption, ylim=None, ref=None,
                       threshold_at=None, share_y=True):
         """One figure for *metric*: a panel per facet phase, each with
@@ -407,18 +556,22 @@ def build_faceted_figures(experiment) -> list[m.Figure]:
             fig, axes = plt.subplots(
                 1, len(phases), figsize=(max(3.0, 1.1 * len(treatments)) * len(phases), 4.2),
                 sharey=share_y, squeeze=False)
+            drawn: set = set()
             for pi, (window, plabel) in enumerate(zip(phases, phase_labels)):
                 sub = fsummary[fsummary["FacetRange"] == window]
-                _treatment_dot_panel(
+                drawn |= _treatment_dot_panel(
                     axes[0][pi], sub, metric, treatments, ylim=ylim,
                     ref_line=ref,
-                    threshold=threshold_at if pi == primary_idx else None)
+                    threshold=threshold_at if pi == primary_idx else None,
+                    sides=sides)
                 axes[0][pi].set_title(plabel, fontsize=10, color=_INK)
             axes[0][0].set_ylabel(ylabel, fontsize=9, color=_INK)
             # No matplotlib suptitle: the reportlab block title already labels
             # the figure, so a suptitle would duplicate it and waste space.
             fig.tight_layout()
-            blocks.append(_fig_to_block(fig, title=title, caption=caption))
+            _add_side_legend(fig, sides, drawn)
+            blocks.append(_fig_to_block(
+                fig, title=title, caption=_side_caption(caption, sides, drawn)))
         except Exception:  # noqa: BLE001
             plt.close("all")
 
@@ -681,6 +834,29 @@ def _ddrop_qc_figures(experiment) -> list:
                 "data-quality CSV.")]
 
 
+def _mark_rows_by_side(fig, ax, names, sides) -> set:
+    """In a per-tracker bar chart, each row's side marker between its
+    tracker name and the axis. Returns the sides drawn (empty without
+    *sides*)."""
+    if sides is None:
+        return set()
+    from matplotlib import transforms
+    ## x: 6 points left of the axis whatever the scale; y: the row. The
+    ## marker takes the tick's place.
+    where = transforms.offset_copy(ax.get_yaxis_transform(), fig=fig,
+                                   x=-6, y=0, units="points")
+    ax.tick_params(axis="y", length=0, pad=12)
+    marks = [sides.side_of(n) for n in names]
+    drawn = set(marks)
+    for side in sides.ordered(drawn):
+        rows = [i for i, s in enumerate(marks) if s == side]
+        marker = sides.marker(side)
+        ax.scatter([0.0] * len(rows), rows, transform=where, marker=marker,
+                   s=22 * _SIDE_AREA.get(marker, 1), color=_INK,
+                   linewidth=0, clip_on=False, zorder=5)
+    return drawn
+
+
 def build_qc_figures(experiment) -> list[m.Figure]:
     """A per-tracker data-quality figure, when the type supports it."""
     blocks: list[m.Figure] = []
@@ -707,6 +883,7 @@ def build_qc_figures(experiment) -> list[m.Figure]:
     pi_by_name = _pi_lookup(experiment, primary_win)
     pi_caption = (f" Bar color = preference index during the {primary_label} "
                   "phase (red −1 … green +1; grey = no PI data).")
+    sides = _rig_sides(experiment)
 
     try:
         hq = pd.to_numeric(dq["HighQuality"], errors="coerce")
@@ -736,30 +913,35 @@ def build_qc_figures(experiment) -> list[m.Figure]:
         ax.set_xlim(0, 1)
         ax.set_xlabel("Fraction high-quality frames", fontsize=13, color=_INK)
         ax.set_title("Per-tracker data quality", fontsize=14, color=_INK)
+        drawn = _mark_rows_by_side(fig, ax, labels.values, sides)
         if pi_by_name is not None:
             _add_pi_colorbar(fig, ax, f"PI ({primary_label})")
         fig.tight_layout()
+        _add_side_legend(fig, sides, drawn)
         blocks.append(_fig_to_block(
             fig, title="Data quality",
-            caption="High-quality frame fraction per tracker. Dashed line = "
-                    "0.90 threshold."
-                    + (pi_caption if pi_by_name is not None else
-                       " Green ≥ 0.90, amber ≥ 0.80, red below.")))
+            caption=_side_caption(
+                "High-quality frame fraction per tracker. Dashed line = "
+                "0.90 threshold."
+                + (pi_caption if pi_by_name is not None else
+                   " Green ≥ 0.90, amber ≥ 0.80, red below."), sides, drawn)))
     except Exception:  # noqa: BLE001
         plt.close("all")
-    blocks += _qc_metric_bars(experiment, pi_by_name, primary_label)
+    blocks += _qc_metric_bars(experiment, pi_by_name, primary_label, sides)
     return blocks
 
 
 def _tracker_bar_figure(summary, metric, title, xlabel, caption,
-                        threshold=None, pi_by_name=None, pi_label=None):
+                        threshold=None, pi_by_name=None, pi_label=None,
+                        sides=None):
     """A QC-style horizontal per-tracker bar chart for one summary metric,
     matching the data-quality figure's look.
 
     With *pi_by_name* (Name → Experiment-phase PI) the bars take the diverging
     PI gradient (−1 red … +1 green, grey = no PI) with a colorbar. Otherwise a
     *threshold* colors bars red below it and green above; without either, bars
-    are neutral. A threshold always draws its dashed criterion line."""
+    are neutral. A threshold always draws its dashed criterion line. With
+    *sides* each row carries its side's marker beside the tracker name."""
     if summary is None or len(summary) == 0 \
             or metric not in getattr(summary, "columns", []) \
             or "Name" not in summary.columns:
@@ -790,16 +972,20 @@ def _tracker_bar_figure(summary, metric, title, xlabel, caption,
         ax.tick_params(axis="x", labelsize=10)
         ax.set_xlabel(xlabel, fontsize=13, color=_INK)
         ax.set_title(title, fontsize=14, color=_INK)
+        drawn = _mark_rows_by_side(fig, ax, labels.values, sides)
         if pi_by_name is not None:
             _add_pi_colorbar(fig, ax, pi_label or "PI")
         fig.tight_layout()
-        return _fig_to_block(fig, title=title, caption=caption)
+        _add_side_legend(fig, sides, drawn)
+        return _fig_to_block(fig, title=title,
+                             caption=_side_caption(caption, sides, drawn))
     except Exception:  # noqa: BLE001
         plt.close("all")
         return None
 
 
-def _qc_metric_bars(experiment, pi_by_name=None, pi_phase_label="") -> list:
+def _qc_metric_bars(experiment, pi_by_name=None, pi_phase_label="",
+                    sides=None) -> list:
     """Per-tracker QC bars: transitions/min during the Primary (middle) phase
     and movement during the first phase. Every tracker is shown — excluded
     flies included — because, like data quality, these describe the recording
@@ -850,7 +1036,7 @@ def _qc_metric_bars(experiment, pi_by_name=None, pi_phase_label="") -> list:
         _summary_for(primary_win), "TransitionsPerMin",
         f"Per-tracker transitions — {primary_label} phase",
         "Transitions per minute", threshold=transition_rate,
-        pi_by_name=pi_by_name, pi_label=pi_label,
+        pi_by_name=pi_by_name, pi_label=pi_label, sides=sides,
         caption=f"Region transitions per minute for every tracker during the "
                 f"{primary_label} phase, excluded flies included."
                 + (" Dashed line = the exclusion criterion (min_transitions ÷ "
@@ -866,7 +1052,7 @@ def _qc_metric_bars(experiment, pi_by_name=None, pi_phase_label="") -> list:
         _summary_for(first_win), "TotalDistancePerMin",
         f"Per-tracker movement — {first_label} phase",
         "Movement (mm/min)", threshold=movement_floor,
-        pi_by_name=pi_by_name, pi_label=pi_label,
+        pi_by_name=pi_by_name, pi_label=pi_label, sides=sides,
         caption=f"Average movement for every tracker during the {first_label} "
                 f"phase, excluded flies included."
                 + (" Dashed line = the low-movement flag threshold "
@@ -1726,18 +1912,21 @@ def _valence_headline(experiment) -> list:
         return []
 
     blocks: list = []
+    sides = _rig_sides(experiment)
     try:
         fig, ax = plt.subplots(figsize=(5.2, 4.2))
-        _strip_panel(ax, summary, "FinalPI", treatments, "Final PI",
-                     ylim=(-1.05, 1.05), ref_line=0.0)
+        drawn = _strip_panel(ax, summary, "FinalPI", treatments, "Final PI",
+                             ylim=(-1.05, 1.05), ref_line=0.0, sides=sides)
         ax.set_title(f"Preference index — {where}", fontsize=10, color=_INK)
         fig.tight_layout()
+        _add_side_legend(fig, sides, drawn)
         blocks.append(_fig_to_block(
             fig, title="Headline result",
-            caption=f"Per-animal preference index during the {where} — the "
-                    "phase the primary result is read from. Positive PI = "
-                    "preference for Light. Red bar = group mean; dashed line "
-                    "= indifference."))
+            caption=_side_caption(
+                f"Per-animal preference index during the {where} — the "
+                "phase the primary result is read from. Positive PI = "
+                "preference for Light. Red bar = group mean; dashed line "
+                "= indifference.", sides, drawn)))
     except Exception:  # noqa: BLE001
         plt.close("all")
         return []
@@ -1939,6 +2128,8 @@ def _valence_persistence(experiment) -> list:
 
     _primary_win, primary_label = _primary_phase(windows, labels)
     primary_col = f"p{1 if len(windows) >= 2 else 0}"
+    sides = _rig_sides(experiment)
+    drawn: set = set()
     try:
         fig, axes = plt.subplots(1, 2, figsize=(9.4, 4.2))
         # Left: per-animal slope lines with treatment means.
@@ -1949,10 +2140,20 @@ def _valence_persistence(experiment) -> list:
             color = _TREAT_PALETTE[i % len(_TREAT_PALETTE)]
             rows = wide[wide["Treatment"] == treat]
             for _, row in rows.iterrows():
+                if sides is None:
+                    ax.plot(xs, [row[f"p{j}"] for j in xs], color=color,
+                            alpha=0.3, linewidth=0.9, zorder=2)
+                    continue
+                side = sides.side_of(row["animal"])
+                drawn.add(side)
                 ax.plot(xs, [row[f"p{j}"] for j in xs], color=color,
-                        alpha=0.3, linewidth=0.9, zorder=2)
+                        alpha=0.35, linewidth=0.9, marker=sides.marker(side),
+                        markersize=3.5, markeredgewidth=0, zorder=2)
             means = [float(_numeric(rows, f"p{j}").mean()) for j in xs]
-            ax.plot(xs, means, color=color, linewidth=2.4, marker="o",
+            ## With side markers on the animals, a circle on the mean would
+            ## read as "left side": the mean takes the report's mean diamond.
+            ax.plot(xs, means, color=color, linewidth=2.4,
+                    marker="o" if sides is None else "D",
                     markersize=4, zorder=4, label=treat)
         ax.axhline(0.0, color="#94a3b8", linewidth=0.8, linestyle="--")
         ax.set_xticks(list(xs))
@@ -1965,19 +2166,24 @@ def _valence_persistence(experiment) -> list:
 
         # Right: within-animal change from baseline to the primary phase.
         delta = pd.DataFrame({
+            "Name": wide["animal"],
             "Treatment": wide["Treatment"],
             "DeltaPI": _numeric(wide, primary_col) - _numeric(wide, "p0"),
         })
-        _strip_panel(axes[1], delta, "DeltaPI", treatments,
-                     f"Δ PI ({primary_label} − {labels[0]})", ref_line=0.0)
+        drawn |= _strip_panel(axes[1], delta, "DeltaPI", treatments,
+                              f"Δ PI ({primary_label} − {labels[0]})",
+                              ref_line=0.0, sides=sides)
         axes[1].set_title("Change from baseline", fontsize=10, color=_INK)
         fig.tight_layout()
+        _add_side_legend(fig, sides, drawn)
         return [_fig_to_block(
             fig, title="Emergence & persistence",
-            caption=f"Left: each animal's PI across phases (thin lines) with "
-                    f"treatment means (bold). Right: within-animal change from "
-                    f"{labels[0]} to {primary_label}; positive = toward "
-                    "Light.")]
+            caption=_side_caption(
+                f"Left: each animal's PI across phases (thin lines) with "
+                f"treatment means (bold"
+                + (", diamonds" if sides is not None else "") + "). Right: "
+                f"within-animal change from {labels[0]} to {primary_label}; "
+                "positive = toward Light.", sides, drawn))]
     except Exception:  # noqa: BLE001
         plt.close("all")
         return []

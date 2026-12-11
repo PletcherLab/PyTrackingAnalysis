@@ -285,6 +285,24 @@ def test_valence_regions_for_rig():
     assert et.get_experiment_type(None).regions_for_rig("arena_max") is None
 
 
+def test_valence_arena_max_has_a_left_and_a_right_side():
+    """Arena Max is two 18-well sides (the report draws each side's flies
+    with its own marker); the other rigs, and the other types, have none."""
+    t = et.get_experiment_type("Valence")
+    assert t.rig_sides("arena_max") == {
+        "Left": [f"T_{i}" for i in range(18)],
+        "Right": [f"T_{i}" for i in range(18, 36)]}
+    assert t.rig_sides("ArenaMax") == t.rig_sides("arena_max")  # alias
+    # The left side is the wells whose X axis is flipped.
+    plate = t.tracking_regions_for_rig("arena_max")
+    assert [r for r, g in plate.items()
+            if g["x_location_multiplier"] == -1] == t.rig_sides("arena_max")["Left"]
+    for rig in ("colosseum", "small_arena", ""):
+        assert t.rig_sides(rig) is None
+    assert et.get_experiment_type("PairedOpenField").rig_sides("arena_max") is None
+    assert et.get_experiment_type(None).rig_sides("arena_max") is None
+
+
 def test_valence_enforces_exact_region_count_for_the_rig():
     t = et.get_experiment_type("Valence")
     # Correct plate: 36 for Max.

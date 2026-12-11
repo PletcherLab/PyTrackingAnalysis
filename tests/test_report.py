@@ -393,6 +393,97 @@ def test_report_model_leads_with_valence_sections(tmp_path):
 
 
 # --------------------------------------------------------------------------
+# Rig sides: Valence on Arena Max draws left and right flies differently
+# --------------------------------------------------------------------------
+
+def _arena_max_exp(rig="arena_max"):
+    """A Valence plate of 36 flies, T_k_0 in region T_k, alternating WT and
+    Mutant so both sides hold both treatments."""
+    regions = [f"T_{i}" for i in range(36)]
+    summary = pd.DataFrame({
+        "Treatment": ["WT", "Mutant"] * 18,
+        "Name": [f"{r}_0" for r in regions],
+        "TrackingRegion": regions,
+        "FinalPI": np.linspace(-0.6, 0.6, 36),
+        "FinalPercentage": np.linspace(0.2, 0.8, 36),
+        "TransitionsPerMin": np.linspace(0.1, 1.5, 36),
+        "TotalDistancePerMin": np.linspace(90, 300, 36),
+    })
+    dq = pd.DataFrame({"Tracker": summary["Name"],
+                       "HighQuality": np.linspace(0.7, 1.0, 36)})
+    exp = _valence_exp(summary=summary)
+    exp.arena = _FakeArena(summary, dq)
+    exp.config = {"global": {"tracking_rig": rig}}
+    return exp
+
+
+def _scatter_markers(build):
+    """``{marker: points}`` over every scatter *build* draws; a scatter
+    given no marker counts as ``None``."""
+    drawn: dict = {}
+    real = report_figures.plt.Axes.scatter
+
+    def _spy(self, x, y, *a, **k):
+        marker = k.get("marker")
+        drawn[marker] = drawn.get(marker, 0) + len(np.atleast_1d(x))
+        return real(self, x, y, *a, **k)
+
+    report_figures.plt.Axes.scatter = _spy
+    try:
+        blocks = build()
+    finally:
+        report_figures.plt.Axes.scatter = real
+    return drawn, blocks
+
+
+def test_arena_max_valence_draws_left_circles_and_right_triangles():
+    exp = _arena_max_exp()
+    drawn, blocks = _scatter_markers(
+        lambda: report_figures._valence_headline(exp))
+    assert drawn == {"o": 18, "^": 18}
+    figure = next(b for b in blocks if isinstance(b, m.Figure))
+    assert "Circles = left side of the rig (T_0–T_17)" in figure.caption
+    assert "triangles = right side of the rig (T_18–T_35)" in figure.caption
+
+    # Every phase of a per-phase figure: 18 of each side per panel.
+    drawn, figs = _scatter_markers(
+        lambda: report_figures.build_faceted_figures(exp))
+    assert set(drawn) == {"o", "^"} and drawn["o"] == drawn["^"]
+    assert figs and all("triangles = right side" in f.caption for f in figs)
+
+
+def test_arena_max_valence_marks_each_tracker_row_with_its_side():
+    exp = _arena_max_exp()
+    drawn, figs = _scatter_markers(
+        lambda: report_figures.build_qc_figures(exp))
+    ## Data quality, transitions and movement: every tracker, once each.
+    assert drawn == {"o": 18 * 3, "^": 18 * 3}
+    assert len(figs) == 3
+    assert all("Circles = left side of the rig" in f.caption for f in figs)
+
+
+def test_rig_without_sides_draws_as_before():
+    exp = _arena_max_exp(rig="colosseum")
+    drawn, blocks = _scatter_markers(
+        lambda: report_figures._valence_headline(exp)
+        + report_figures.build_qc_figures(exp))
+    assert set(drawn) == {None}
+    assert not any("side of the rig" in (getattr(b, "caption", "") or "")
+                   for b in blocks)
+
+
+def test_a_fly_on_neither_side_is_a_square_never_a_side():
+    sides = report_figures._RigSides({"Left": ["T_0", "T_1"],
+                                      "Right": ["T_10"]})
+    assert sides.side_of("T_1_0") == "Left"
+    assert sides.side_of("T_10_0") == "Right"   # not T_1's
+    assert sides.side_of("T_10") == "Right"     # a counter's bare region
+    assert sides.side_of("T_7_0") is None
+    assert sides.marker(None) == "s"
+    assert "squares = a region on neither side" in sides.caption({"Left", None})
+
+
+# --------------------------------------------------------------------------
 # Run notes and cover metadata
 # --------------------------------------------------------------------------
 

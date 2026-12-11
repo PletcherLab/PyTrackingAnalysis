@@ -229,6 +229,12 @@ class ExperimentType:
         return {name: {"x_location_multiplier": 1,
                        "y_location_multiplier": 1} for name in names}
 
+    def rig_sides(self, rig) -> dict[str, list[str]] | None:
+        """The sides of *rig* whose flies the report draws with different
+        markers: side name → its tracking regions, in plate order. ``None``
+        when the type does not split the rig into sides. Base: ``None``."""
+        return None
+
     def regions_match_rig(self, rig, names) -> bool:
         """Whether *names* are a plate this type accepts on *rig*.
 

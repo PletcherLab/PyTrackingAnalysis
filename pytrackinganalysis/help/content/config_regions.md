@@ -20,7 +20,7 @@ For each row:
 
 When an Experiment Type fixes the plate, it owns the **X** and **Y multipliers** as well as the region names, and the editor lays them out that way:
 
-- **Valence on Arena Max** — the first 18 wells (`T_0`..`T_17`) face the opposite direction, so their **X multiplier** is `-1`; `T_18`..`T_35` are `+1`. Every **Y multiplier** is `+1`.
+- **Valence on Arena Max** — the first 18 wells (`T_0`..`T_17`) face the opposite direction, so their **X multiplier** is `-1`; `T_18`..`T_35` are `+1`. Every **Y multiplier** is `+1`. These are the rig's left (`T_0`..`T_17`) and right (`T_18`..`T_35`) sides: in the experiment report, flies on the left are drawn as circles and flies on the right as triangles, in every per-fly figure and beside each tracker in the per-tracker charts.
 - **Valence on the Colosseum** — all `+1`, at either plate size.
 - **Custom layouts and untyped rigs** — everything is laid out at `+1`, and you set the flips yourself.
 
