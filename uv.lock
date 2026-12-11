@@ -1928,6 +1928,29 @@ wheels = [
 ]
 
 [[package]]
+name = "pylabkit"
+source = { editable = "../pyLabKit" }
+dependencies = [
+    { name = "pyqt6" },
+    { name = "pyyaml" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "anthropic", marker = "extra == 'ai'" },
+    { name = "matplotlib", marker = "extra == 'figures'", specifier = ">=3.10.8" },
+    { name = "openai", marker = "extra == 'ai'" },
+    { name = "pandas", marker = "extra == 'table'", specifier = ">=2.2.3" },
+    { name = "plotnine", marker = "extra == 'figures'", specifier = ">=0.15.0" },
+    { name = "pyqt6", specifier = ">=6.10" },
+    { name = "python-dotenv", marker = "extra == 'ai'", specifier = ">=1.0.0" },
+    { name = "pyyaml", specifier = ">=6.0" },
+    { name = "qtawesome", marker = "extra == 'icons'", specifier = ">=1.4.2" },
+    { name = "reportlab", marker = "extra == 'report'", specifier = ">=4.0.0" },
+]
+provides-extras = ["ai", "figures", "icons", "report", "table"]
+
+[[package]]
 name = "pyparsing"
 version = "3.3.2"
 source = { registry = "https://pypi.org/simple" }
@@ -2078,6 +2101,7 @@ dependencies = [
     { name = "openpyxl" },
     { name = "pandas" },
     { name = "plotnine" },
+    { name = "pylabkit" },
     { name = "pyperclip" },
     { name = "pyqt6" },
     { name = "pyqtdarktheme" },
@@ -2118,6 +2142,7 @@ requires-dist = [
     { name = "openpyxl", specifier = ">=3.1.5" },
     { name = "pandas", specifier = ">=2.2.3" },
     { name = "plotnine", specifier = ">=0.15.8" },
+    { name = "pylabkit", editable = "../pyLabKit" },
     { name = "pyperclip", specifier = ">=1.9.0" },
     { name = "pyqt6", specifier = ">=6.11.0" },
     { name = "pyqtdarktheme", specifier = ">=2.1.0" },
