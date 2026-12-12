@@ -29,8 +29,10 @@ from test_experiment_integration import write_project
 KEY = "about"
 
 #: What the About tab's Organism field holds when the file names none, and so
-#: what the first edit to such a section saves with the rest of it.
-FLY = {"organism": "Drosophila melanogaster"}
+#: what the first edit to such a section saves with the rest of it; and the
+#: genotype, mixed, since every recording here declares a Genotype factor of
+#: two levels (the Lab Hub's docs/GENOTYPE_PLAN.md, decision 7).
+FLY = {"organism": "Drosophila melanogaster", "genotype": "mixed"}
 
 #: The design every synthetic recording here declares; ``write_project``
 #: assigns its regions to these two levels.
@@ -46,6 +48,7 @@ FULL = {
     "series": "valence-mbon10-2026",
     "organism": "Drosophila melanogaster",
     "sex": ["female"],
+    "genotype": "mixed",
     "age_at_start": "5-7 days",
     "protocol": {"name": "Valence two-choice", "version": "2",
                  "link": "https://example.org/valence"},
@@ -194,8 +197,14 @@ def test_the_section_is_checked_against_this_configs_own_factors():
     description is held to: nothing is inherited (ADR-0019)."""
     config = valid_config(**{KEY: full_about()})
     config["global"]["experimental_design_factors"] = {"Genotype": ["Ctrl"]}
-    [warning] = config_validation.config_warnings(config)
-    assert "Treated" in warning
+    warnings = config_validation.config_warnings(config)
+    assert any("'Treated'" in w for w in warnings)
+    ## A Genotype factor of one level is never right, and leaves the
+    ## recording's mixed with no factor to say which units are which (the
+    ## Lab Hub's docs/GENOTYPE_PLAN.md, decision 7).
+    assert any("has one level" in w for w in warnings)
+    assert any("about.genotype is mixed" in w for w in warnings)
+    assert len(warnings) == 3
 
 
 def test_about_warnings_come_after_the_data_folders(tmp_path):
@@ -610,7 +619,7 @@ def test_a4_the_project_dialog_writes_back_the_section_now_on_disk(
 #: What replicate recordings share of :data:`FULL`: no title, purpose, notes
 #: or run, and no key of its own; each level's whole entry.
 SHARED = {key: FULL[key] for key in ("experimenter", "series", "organism", "sex",
-                                     "age_at_start", "protocol", "factors")}
+                                     "genotype", "age_at_start", "protocol", "factors")}
 DATA_FOLDER = "../../runs/R1/data"
 
 
@@ -1039,8 +1048,8 @@ def test_t2_an_edited_section_is_written_in_the_contracts_order(tmp_path, open_e
     window._save()
 
     saved = read_config(member)[KEY]
-    assert list(saved) == ["run", "title", "experimenter", "organism", "sex", "protocol",
-                           "notes", "factors", "x_lab"]
+    assert list(saved) == ["run", "title", "experimenter", "organism", "sex", "genotype",
+                           "protocol", "notes", "factors", "x_lab"]
     assert saved == {
         **FLY,
         "run": "R-1", "title": "T", "experimenter": "atester", "sex": ["female"],
@@ -1083,6 +1092,7 @@ def test_t2_blanking_every_field_writes_no_section(tmp_path, open_editor):
     tab.sex_buttons["male"].setChecked(False)
     tab.protocol_edits["name"].clear()
     tab.organism.clear()                                     # the default is a field too
+    tab.genotype.box.setEditText("")                         # and the Genotype factor's mixed
 
     assert KEY not in window._dump_config()
     window._save()
@@ -1111,7 +1121,7 @@ def test_the_organism_defaults_to_drosophila_melanogaster(tmp_path, open_editor)
     ## Cleared on purpose, it is not saved.
     tab.organism.clear()
     tab.title.setText("T")
-    assert window._dump_config()[KEY] == {"title": "T"}
+    assert window._dump_config()[KEY] == {"title": "T", "genotype": "mixed"}
 
 
 def test_t2_what_the_form_has_no_field_for_outlives_blanking_it(tmp_path, open_editor):
@@ -1323,7 +1333,7 @@ def test_other_values_the_form_has_no_widget_for_are_kept(tmp_path, open_editor)
     tab.sex_buttons["male"].setChecked(True)      # one of three: replaces female
 
     assert window._dump_config()[KEY] == {
-        **FLY,
+        "organism": FLY["organism"],          # a factor of kind strain: not a Genotype factor
         "sex": ["male", "hermaphrodite"],
         "protocol": {"name": "P", "x_doi": "10.1/x"},
         "factors": {"Genotype": {"kind": "strain"}}}
@@ -1442,7 +1452,7 @@ def test_a6_a_field_the_earlier_recording_lacks_keeps_this_recordings(
     window = open_editor(member)
 
     assert window._about_tab.start_from_file(earlier / "tracking_config.yaml")
-    assert window._dump_config()[KEY] == {**MINE, "series": "theirs"}
+    assert window._dump_config()[KEY] == {**MINE, "series": "theirs", "genotype": "mixed"}
 
 
 @pytest.mark.parametrize("earlier_about, said", [
@@ -1526,7 +1536,7 @@ def test_a_recording_that_names_no_experimenter_starts_with_the_persons_handle(
     window._save()
     saved = read_config(member)[KEY]
     assert saved == {"title": "T2", "experimenter": "ada", **FLY}
-    assert list(saved) == ["title", "experimenter", "organism"]
+    assert list(saved) == ["title", "experimenter", "organism", "genotype"]
     assert not is_dirty(window)
 
 
@@ -1547,8 +1557,9 @@ def test_a_config_with_no_section_and_a_new_recording_start_with_the_handle(
     tab.title.setText("Light preference, replicate 1")
     window._save()
     assert not dialogs["warning"] and not dialogs["critical"]
-    assert read_config(folder)[KEY] == {
-        "title": "Light preference, replicate 1", "experimenter": "ada", **FLY}
+    assert read_config(folder)[KEY] == {           # no config yet: no Genotype factor
+        "title": "Light preference, replicate 1", "experimenter": "ada",
+        "organism": FLY["organism"]}
 
 
 def test_an_experimenter_the_file_names_is_never_replaced_by_the_person(
@@ -1905,7 +1916,7 @@ def test_a_folder_with_a_recording_and_no_config_can_be_described(
     assert config[KEY] == {
         "title": "Light preference, MBON10 silenced, replicate 1",
         "purpose": "Whether silencing MBON10 changes the preference for light.",
-        "experimenter": "atester", **FLY, "sex": ["female"]}
+        "experimenter": "atester", "organism": FLY["organism"], "sex": ["female"]}
     ## Describing a folder reads no recording and makes nothing but the config.
     assert sorted(entry.name for entry in folder.iterdir()) == \
         ["data", "tracking_config.yaml"]

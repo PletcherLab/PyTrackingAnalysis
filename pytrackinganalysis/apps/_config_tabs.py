@@ -43,6 +43,7 @@ from PyQt6.QtWidgets import (
 )
 
 from labkit import about as about_mod
+from labkit.description.genotype_field import GenotypeField
 from labkit.description.design_tables import ColumnShares, fit_rows
 from labkit.ui.theme import Category
 from labkit.ui.widgets import ActionButton, Card
@@ -2477,6 +2478,10 @@ class AboutTab(QWidget):
         #: Sex words the file holds that are not sexes; written back.
         self._other_sex: list[str] = []
         self._sex_note = ""
+        #: ``about.genotype`` as the tab says it: a lab term's ID, ``mixed``,
+        #: a name typed, or "". Changed only by the person's edits, so the
+        #: lab's list arriving after the load never makes the file look changed.
+        self._genotype = ""
         self._filling = False
         self._factors: dict[str, list[str]] = {}
         ## What was loaded or typed, by factor and by (factor, level). It
@@ -2588,6 +2593,11 @@ class AboutTab(QWidget):
         sex_row.addWidget(self.other_sex_label)
         sex_row.addStretch(1)
         form.addRow("Sex:", sex_row)
+        ## One genotype from the lab's list (asked of LabData through the Lab
+        ## Hub), a name typed, or mixed: pyLabKit's field, as every app has.
+        self.genotype = GenotypeField()
+        self.genotype.changed.connect(self._on_genotype_edited)
+        form.addRow("Genotype:", self.genotype)
         self.age_at_start = QLineEdit()
         self.age_at_start.setPlaceholderText(
             "At the start of the recording, such as 5-7 days")
@@ -2622,7 +2632,8 @@ class AboutTab(QWidget):
         }
         #: The keys this form edits. Any other key of the section is kept.
         self._form_keys = {*self._text_widgets, about_mod.SEX_KEY,
-                           about_mod.PROTOCOL_KEY, about_mod.FACTORS_KEY}
+                           about_mod.GENOTYPE_KEY, about_mod.PROTOCOL_KEY,
+                           about_mod.FACTORS_KEY}
 
         ## What each level means: shown on the Design tab (DesignTab puts it
         ## in its card), kept here because this tab writes about.factors.
@@ -2666,6 +2677,23 @@ class AboutTab(QWidget):
         if self._other_sex:
             parts.append(f"also kept: {', '.join(self._other_sex)}")
         self.other_sex_label.setText(" · ".join(parts))
+
+    def _on_genotype_edited(self) -> None:
+        self._genotype = self.genotype.value()
+        self.genotype.set_note("")
+
+    def has_genotype_factor(self) -> bool:
+        """The design has a Genotype factor of two or more levels (a factor of
+        kind genotype, or one named Genotype with no kind): the recording
+        holds more than one genotype."""
+        found = about_mod.genotype_factors(self._base, self._factors)
+        return any(len(levels) > 1 for levels in found.values())
+
+    def _odd_genotype(self) -> bool:
+        """The file's ``genotype:`` is not one value: kept as it is while
+        the field is blank."""
+        raw = self._base.get(about_mod.GENOTYPE_KEY)
+        return isinstance(raw, (Mapping, list, tuple, set)) and bool(raw)
 
     def has_sex_factor(self) -> bool:
         """The About gives a design factor the kind ``sex``: the recording
@@ -2874,6 +2902,19 @@ class AboutTab(QWidget):
             self._sex_note = "mixed: the design has a factor of kind sex"
         self._show_other_sex()
 
+        genotype = about_mod.genotype_value(section.get(about_mod.GENOTYPE_KEY))
+        if about_mod.is_mixed_genotype(genotype):
+            genotype = about_mod.MIXED_GENOTYPE
+        genotype_note = ""
+        ## A Genotype factor of two or more levels means more than one
+        ## genotype, so mixed, as a factor of kind sex makes the sex mixed.
+        if not genotype and not self._odd_genotype() and self.has_genotype_factor():
+            genotype = about_mod.MIXED_GENOTYPE
+            genotype_note = self.genotype.labels.factor_note
+        self._genotype = genotype
+        self.genotype.set_value(genotype)
+        self.genotype.set_note(genotype_note)
+
         protocol = section.get(about_mod.PROTOCOL_KEY)
         if isinstance(protocol, str):
             protocol = {"name": protocol}
@@ -2901,6 +2942,10 @@ class AboutTab(QWidget):
                             else widget.text()).strip()
         section[about_mod.SEX_KEY] = (
             [value for value in [self.sex()] if value] + self._other_sex)
+        genotype = " ".join(self._genotype.split())
+        section[about_mod.GENOTYPE_KEY] = (
+            copy.deepcopy(self._base[about_mod.GENOTYPE_KEY])
+            if not genotype and self._odd_genotype() else genotype)
         kept = self._base.get(about_mod.PROTOCOL_KEY)
         protocol = ({key: copy.deepcopy(value) for key, value in kept.items()
                      if key not in about_mod.PROTOCOL_FIELDS}

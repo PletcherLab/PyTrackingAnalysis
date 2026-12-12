@@ -56,9 +56,11 @@ Window, Lookup, Job, Handover, Current Person, Lab Data Store, Wizard, Chat) are
   sections, their Projects and results) when a person files a recording or a Project. It
   writes small member files into an analysis folder, which the analysis apps then read.
   Those files are the **data contract** between LabData and each analysis app.
-- **The analysis apps** (pyFLIC, pyTrack, pySurv and pyEggs) never import, call or name
-  LabData in code that runs. They must keep working for other labs, with no Lab Hub and
-  no LabData.
+- **The analysis apps** (pyFLIC, pyTrack, pySurv and pyEggs) never import or call
+  LabData. They reach it only by asking the Lab Hub for one of its Lookups through the
+  Hub Command: since 2026-12-11 pyLabKit asks for the lab's genotypes when an About opens
+  (`genotype-terms`). They must keep working for other labs, with no Lab Hub and no
+  LabData: then the person types the genotype.
 
 ## The hard rules
 
@@ -129,7 +131,9 @@ usually with no test failing in this repository.
    the figure core and the description layer. Change shared code there, following its
    `CLAUDE.md` and its own `docs/LAB_HUB_INTEGRATION.md`, never by copying it into an app.
    What an app still copies is listed in its `MIRRORED.md`. Every label the shell shows is
-   passed in by the app, so the labels below stay this app's own words.
+   passed in by the app, so the labels below stay this app's own words. The About's
+   **Genotype** list comes from LabData's `genotype-terms` Lookup, which pyLabKit asks for
+   through the Hub Command (`labkit/genotypes.py`); the app never reads the Lab Data Store.
 7. **Treat the data contract with LabData as shared.** The files LabData reads from this
    app, and the files it writes for this app to read, are listed in the section for this
    app below and specified in `../labdata_project/specs/SOURCE_FORMATS.md`. Change their
@@ -205,7 +209,9 @@ Build none of these unasked, and avoid choices that would block them.
 - **The Hub Command** (clause 11): an app asks the Lab Hub, through the `labhub` command
   named in `LABHUB_COMMAND`, to open another app's Window, put it a Lookup or have it do a
   Job. `labhub window`, `labhub lookup` and `labhub job` exist; their names are proposed,
-  not agreed.
+  not agreed. The analysis apps use it once, through pyLabKit, for LabData's
+  `genotype-terms` Lookup. Anything new that uses it must work as well without it: no
+  `LABHUB_COMMAND`, or no answer, and the window still does its work.
 - **API keys** handed over by the Lab Hub, under each provider's own variable name: an app
   reads the environment first, then its own settings.
 - **What LabData still owes the Lab Hub** (`../PletcherLabHub/docs/requests/labdata.md`):
@@ -284,7 +290,8 @@ Labels the Wizards and the Lab Plugin's Skills quote from pyTrack's windows: **A
 **Add factor**, **Create report**, **Create/Load**, **DDrop Experiment**, **Design**,
 **Design factors**, **Directory**, **Edit config…**, **Experiment configs…**, **Experiment
 type**, **Experimenter**, **Experiments**, **Fly**, **From data**, **Generate N regions**,
-**Global**, **Import design CSV…**, **Initialize existing directory…**, **Kind**, **OK**,
+**Genotype**, **Global**, **Import design CSV…**, **Initialize existing directory…**,
+**Kind**, **OK**,
 **Open QC Viewer**, **Project**, **Project design…**, **Purpose**, **QC**, **Reason**,
 **Remove**, **Removed**, **Removed flies**, **Same flies as the trial before**, **Save**,
 **Save removed flies**, **Series**, **Shared design (enforced on every replicate)**, **Start

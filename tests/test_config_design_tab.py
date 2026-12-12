@@ -238,3 +238,55 @@ def test_one_sex_beside_a_factor_of_kind_sex_is_warned_about(
     assert read_config(member)[KEY]["sex"] == ["male"]
     [said] = dialogs["information"]
     assert "about.sex is male" in said[2]
+
+
+# ---- Genotype: a lab term, a name typed, or mixed ----------------------------
+# The Lab Hub's docs/GENOTYPE_PLAN.md: pyLabKit's field, after Sex.
+
+
+def test_the_genotype_field_sits_after_sex_and_round_trips(tmp_path, open_editor):
+    from labkit.description.genotype_field import GenotypeField
+
+    member = recording(tmp_path / "M1", about={"genotype": "GEN-0002"},
+                       extra_global={"experimental_design_factors": {"Food": ["a", "b"]}})
+    window = open_editor(member)
+    tab = window._about_tab
+    assert isinstance(tab.genotype, GenotypeField)
+    assert tab.genotype.value() == "GEN-0002"
+    tab.genotype.box.setEditText("w1118 x UAS-GtACR1")
+    dumped = window._dump_config()[KEY]
+    assert dumped["genotype"] == "w1118 x UAS-GtACR1"
+    assert list(dumped).index("genotype") == list(dumped).index("sex") + 1 \
+        if "sex" in dumped else True
+    window._save()
+    assert read_config(member)[KEY]["genotype"] == "w1118 x UAS-GtACR1"
+
+
+def test_a_genotype_factor_of_two_levels_makes_a_blank_genotype_mixed(tmp_path, open_editor):
+    member = recording(tmp_path / "M1", about={"title": "T"})     # Genotype: Ctrl, Treated
+    window = open_editor(member)
+    tab = window._about_tab
+    assert tab.genotype.value() == "mixed"
+    assert tab.genotype.note.text()
+    ## A starting value: untouched, the file is written back as it was.
+    assert "genotype" not in window._dump_config()[KEY]
+    tab.title.setText("Edited")
+    assert window._dump_config()[KEY]["genotype"] == "mixed"
+    ## A file that names one genotype keeps it, and is warned about.
+    member = recording(tmp_path / "M2", about={"genotype": "GEN-0002"})
+    assert open_editor(member)._about_tab.genotype.value() == "GEN-0002"
+
+
+def test_the_genotype_is_checked_against_the_design():
+    from pytrackinganalysis import config_validation
+
+    def warned(about, factors):
+        return [w for w in config_validation.config_warnings({
+            "about": about, "global": {"experimental_design_factors": factors}})
+            if "genotype" in w.lower()]
+
+    assert warned({"genotype": "mixed"}, {"Genotype": ["a", "b"]}) == []
+    assert warned({"genotype": "GEN-0002"}, {"Food": ["a", "b"]}) == []
+    assert len(warned({"genotype": "mixed"}, {"Food": ["a", "b"]})) == 1
+    assert len(warned({"genotype": "GEN-0002"}, {"Genotype": ["a", "b"]})) == 1
+    assert any("has one level" in w for w in warned({}, {"Genotype": ["a"]}))

@@ -594,7 +594,8 @@ class Project:
         try:
             lines = about_mod.meaning_spread(
                 {name: about_mod.read_about(self.configs[name])
-                 for name in self.experiment_names})
+                 for name in self.experiment_names},
+                getattr(self, "design_factors", None))
         except Exception as err:  # noqa: BLE001 — nothing in about: may stop a load
             return [f"{about_mod.ABOUT_KEY}: the replicates' descriptions could "
                     f"not be compared ({type(err).__name__}: {err})"]

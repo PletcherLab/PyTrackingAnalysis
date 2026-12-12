@@ -41,6 +41,7 @@ about:
   series: valence-mbon10-2026
   organism: Drosophila melanogaster
   sex: [female]
+  genotype: mixed
   age_at_start: 5-7 days
   protocol: {name: Valence two-choice, version: "2", link: https://example.org/valence}
   notes: Plate 3 was reloaded before the start.
@@ -62,7 +63,8 @@ Every field is optional, and so is the section:
 - `purpose` - one or two sentences: what was varied, in which flies, and what was measured.
 - `experimenter` - who ran it, as you write it.
 - `series` - a name shared by replicate recordings of the same question.
-- `organism`, `sex` (one of `female`, `male` or `mixed`, saved as a list of that one word, such as `[female]`), `age_at_start` - the flies.
+- `organism`, `sex` (one of `female`, `male` or `mixed`, saved as a list of that one word, such as `[female]`), `genotype`, `age_at_start` - the flies.
+- `genotype` is the flies' genotype: one from the lab's list, by its ID such as `GEN-0012`, or `mixed` when the recording holds more than one. Opened from the Lab Hub, the About's **Genotype** box offers the lab's list; otherwise type the name. `mixed` needs a Genotype factor of two or more levels in the design, which says which regions are which, and the About fills it in when the design has one. A Genotype factor of one level is flagged: give that genotype here instead, and take the factor out.
 - `protocol` - its `name`, `version` and `link`.
 - `notes` - free text.
 - `factors` - for each design factor a `kind`, one of `genotype`, `treatment`, `diet`, `condition`, `sex`, `other`; and for each level a few words on what it is: the cross, the dose, the diet.
@@ -78,7 +80,7 @@ What the section is, and is not:
 
 ### The About tab
 
-The fields are the ones above, in three cards: **About this recording**, **The flies** and **Protocol and notes**. **Sex** is one of **female**, **male** or **mixed**; click the chosen one again to clear it. A file that lists more than one sex, or whose design has a factor of kind `sex`, reads as **mixed**.
+The fields are the ones above, in three cards: **About this recording**, **The flies** and **Protocol and notes**. **Sex** is one of **female**, **male** or **mixed**; click the chosen one again to clear it. A file that lists more than one sex, or whose design has a factor of kind `sex`, reads as **mixed**. **Genotype** offers the lab's list when pyTrack was opened from the Lab Hub, and *mixed*; a design with a Genotype factor of two or more levels fills in *mixed*.
 
 **Start from another recording...** asks for another recording's `tracking_config.yaml` and fills in what replicates share: experimenter, series, organism, sex, age at start, protocol, and the kinds and meanings of the factors and levels this config declares. Your title, purpose and notes are left as they are. Nothing is saved until you save.
 

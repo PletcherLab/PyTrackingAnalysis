@@ -226,7 +226,8 @@ def test_the_config_editor_opened_for_nobody_is_as_it_always_was(
     assert window._write(window._current_path)
     ## No experimenter; the organism's default, as before.
     assert yaml.safe_load(_config(folder).read_text(encoding="utf-8"))["about"] == {
-        "title": "Replicate 1, edited", "organism": "Drosophila melanogaster"}
+        "title": "Replicate 1, edited", "organism": "Drosophila melanogaster",
+        "genotype": "mixed"}     # its design's Genotype factor (the Lab Hub's GENOTYPE_PLAN.md)
 
     ## With no folder either, the current folder's config, as before.
     monkeypatch.chdir(folder)
