@@ -296,7 +296,8 @@ type**, **Experimenter**, **Experiments**, **Fly**, **From data**, **Generate N 
 **Remove**, **Removed**, **Removed flies**, **Same flies as the trial before**, **Save**,
 **Save removed flies**, **Series**, **Shared design (enforced on every replicate)**, **Start
 from another recording…**, **Title**, **Tracking regions**, **Tracking rig**, **Tracking
-type**, **Trials**, **Valence Experiment**, **Validate YAMLs**, **What each level means**.
+type**, **Treat each experiment as a factor**, **Trials**, **Valence Experiment**,
+**Validate YAMLs**, **What each level means**.
 
 ### The data contract with LabData
 
@@ -314,6 +315,15 @@ Specified in `../labdata_project/specs/SOURCE_FORMATS.md` (sections "pytrackinga
   - the start date, from a date in the folder's name (`2026-11-20` or `20Nov26`; a DTrack
     export records none);
   - a Project's `project.yaml` and results, and each replicate folder's name for its date.
+- **The Experiment as a factor** (2026-12-11, the Lab Hub's
+  `docs/PROJECT_REPLICATES_PLAN.md`): `experiment_factor` at the top level of
+  `project.yaml`, true when it is absent, set by **Treat each experiment as a factor** in
+  the dialog that **Initialize existing directory…** and **Project design…** open. It is
+  not enforced on the replicates, and changing it asks only for the Combined Analysis to
+  run again. With it on, the Combined Analysis also writes `<project>_Experiment_Factor.csv`
+  and, when a measure is corrected, `<project>_Summary_Facet_corrected.csv`
+  (`<project>_Summary_corrected.csv` for a type without facets), and removes copies that no
+  longer apply. They are part of the Project's results.
 - **Written by LabData, read by pyTrack:** `tracking_member.yaml` in each member folder of
   an analysis, naming the run's own config and data (pyTrack's ADR-0020), and a copy of
   the run's `removed_regions.yaml`. A clock-repaired copy of a run lives in the run's
