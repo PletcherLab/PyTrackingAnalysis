@@ -1383,11 +1383,13 @@ def test_failed_replicate_load_does_not_open_analyze_for_stale_experiment(
     assert pending["label"] == "Load + QC"
     assert hub._open_panel_key is None
 
-    pending["on_fail"]("boom")
+    pending["on_fail"]("Load + QC failed: no tracking_config.yaml\nTraceback…")
     hub._on_task_finished(pending["worker"])
     qapp.processEvents()
 
-    assert warnings == ["Failed to load experiment — see Output for details."]
+    ## Why it failed, not only that it did: the reason is on the first line.
+    assert warnings == ["Load + QC failed: no tracking_config.yaml\n\n"
+                        "See the Errors tab for the full traceback."]
     assert hub._open_panel_key is None
     assert not hub._panels["analyze"].isVisible()
     assert not hub._tiles["analyze"]._active

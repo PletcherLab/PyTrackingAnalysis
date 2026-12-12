@@ -266,16 +266,24 @@ uv run pytrack-plots /path/to/MyStudy  # Plot Editor (a Project)
 - **Close results in Excel before running again (Windows).**  Windows will not
   let pyTrack replace a file another program holds open: a `*_Summary.csv`,
   `*_Stats.txt` or report PDF open in Excel or a PDF viewer makes **Run
-  Analysis** or **Create report** fail, and the **Errors** tab says
-  *Permission denied* and names the file.  Close it and run again.  Close a
-  DTrack workbook too before filing a loose recording into `data/`: filing
-  refuses while Excel has it open.
+  Analysis** or **Create report** fail.  The message that pops up names the
+  file and says what to do (*Run analysis failed: Study_Summary.csv could not
+  be written: it may be open in another program, such as Excel. Close it and
+  run again.*); the **Errors** tab keeps the full traceback.  Whatever stops
+  a task, the message says why on its first line.  Close a DTrack workbook
+  too before filing a loose recording into `data/`: filing refuses while
+  Excel has it open.
 - **Folder names that work everywhere.**  The lab's data is shared between
   Windows, macOS and Linux computers.  Name Projects and experiment folders
   without `< > : " / \ | ? *`, without a trailing dot or space, and not
   `CON`, `PRN`, `AUX`, `NUL`, `COM1`… or `LPT1`…, or Windows cannot open them.
-  Windows and macOS ignore case in names, so `Rep1` and `rep1` are one folder
-  there: never let two names differ only in case.
+  pyTrack refuses such a name for anything new, on every system, and says
+  why: **Create project…** (the folder and the Project's name, which its
+  result files carry), **Create experiment…**, the Config Editor's *New
+  project from an Experiment Type* button, and a file saved under a new
+  name.  A folder already on disk is taken as it is.  Windows and macOS
+  ignore case in names, so `Rep1` and `rep1` are one folder there: never let
+  two names differ only in case.
 - **Forward slashes in the files.**  Write paths in `tracking_config.yaml`
   (`data_folder:`, §4.7) and `tracking_member.yaml` relative and with forward
   slashes, so a file written on one system reads on the others.  pyTrack also
@@ -291,6 +299,15 @@ uv run pytrack-plots /path/to/MyStudy  # Plot Editor (a Project)
 - **CSV files from Excel.**  **Import design CSV…** and a Removal Sheet
   (`removed_regions.csv`, §9.2.3) read Excel's CSV as saved on Windows as
   well as UTF-8.
+- **Result tables open right in Excel.**  Every CSV pyTrack writes for you to
+  read (§7: summaries, statistics, the Project's tables, the QC table, an
+  exported design) is UTF-8 with a *byte order mark*, the mark that tells
+  Excel the file is UTF-8, so `µM` and `°C` show as written on every
+  computer.  pandas reads the mark without being told; in R, read a table
+  with `read.csv(path, fileEncoding = "UTF-8-BOM")`, or the first column's
+  name comes out garbled (`ï..Name` or `X.U.FEFF.Name`).  Every text file
+  pyTrack writes ends its lines the same way (`\n`) on every system, so a
+  file copied between computers is the same file.
 - **Settings** are kept in `.config/pytrackinganalysis` in your home folder on
   every system (`C:\Users\<you>\.config\pytrackinganalysis` on Windows).
 
@@ -1370,7 +1387,8 @@ The panels:
     Analysis** redo either on request), and
     the same three cases one
     level down — **Create experiment…** (the replicate does not exist; it is
-    scaffolded from the project design and only its name is asked for),
+    scaffolded from the project design and only its name is asked for, which
+    must be one Windows can make, §2.4),
     **Initialize existing directory…** (the directory is in the Project but has
     no config; any loose recording is filed into `data/`, every other loose file
     into `extra_files/`, and the config is scaffolded from the design), and
@@ -1778,7 +1796,9 @@ designated Project Script across many Projects.
 ## 7. Understanding the outputs
 
 All outputs are written relative to the experiment directory (project-level
-outputs to the Project root — see the last table below).
+outputs to the Project root — see the last table below).  Every `.csv` here
+is UTF-8 with a byte order mark, so Excel opens it as UTF-8 (§2.4); read it
+in R with `fileEncoding = "UTF-8-BOM"`.
 
 ### `analysis/` — main results
 
@@ -1839,7 +1859,9 @@ project-level publication figures, and builds a Project Report.
 - **New study** — **Project → Create/Load → Create project…**: pick/create the parent
   directory and edit the project **design** (experiment type, design factors
   and levels, facets, quality criteria, counting-region names).  The design
-  is seeded from the Experiment Type's defaults.  An empty Project is valid —
+  is seeded from the Experiment Type's defaults.  A new folder, or a
+  Project name, that Windows cannot make is refused (§2.4).  An empty
+  Project is valid —
   add replicates with **Experiments → Create experiment…**, which scaffolds
   each new `tracking_config.yaml` *from the design* — or, once the Project
   has a replicate, from the first one, without that recording's

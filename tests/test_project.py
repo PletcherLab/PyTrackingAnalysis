@@ -465,6 +465,46 @@ def test_project_info_dialog_creates_and_edits(qapp, tmp_path):
     dlg.close()
 
 
+def test_project_info_dialog_refuses_a_new_name_windows_cannot_make(
+        qapp, tmp_path, monkeypatch):
+    """Refused on every system (Scott, 2026-12-12): the lab opens Projects on
+    Windows too. A folder that is already there, and the name project.yaml already
+    holds, are taken as they are."""
+    from PyQt6.QtWidgets import QMessageBox
+
+    from pytrackinganalysis.apps.hub import ProjectInfoDialog
+
+    warned = []
+    monkeypatch.setattr(QMessageBox, "warning",
+                        staticmethod(lambda *a, **k: warned.append(a[2])))
+
+    dlg = ProjectInfoDialog(None, start_dir=str(tmp_path / "Study?" / "One"))
+    dlg._save()
+    assert dlg.saved_dir is None and not (tmp_path / "Study?").exists()
+    assert warned[-1].startswith("'Study?' cannot be a folder's name: it holds \"?\"")
+
+    dlg.dir_edit.setText(str(tmp_path / "Study"))
+    dlg.name_edit.setText("Dose 5/10")
+    dlg._save()
+    assert dlg.saved_dir is None and not (tmp_path / "Study").exists()
+    assert warned[-1].startswith("'Dose 5/10' cannot be the Project's name: it holds \"/\"")
+    assert "Dose 5/10_Summary.csv" in warned[-1]
+
+    dlg.name_edit.setText("Dose 5-10")
+    dlg._save()
+    assert dlg.saved_dir == str(tmp_path / "Study")
+    dlg.close()
+
+    ## A name already in project.yaml is kept as it is when the design is edited.
+    prj.create_project_file(str(tmp_path / "Study"), "Old: name")
+    count = len(warned)
+    dlg = ProjectInfoDialog(None, start_dir=str(tmp_path / "Study"))
+    assert dlg.name_edit.text() == "Old: name"
+    dlg._save()
+    assert len(warned) == count and dlg.saved_dir == str(tmp_path / "Study")
+    dlg.close()
+
+
 def test_project_card_has_both_creation_flows(qapp, tmp_path):
     from PyQt6.QtWidgets import QPushButton
 
@@ -1023,6 +1063,26 @@ def test_hub_create_experiment_inherits_the_project_design(qapp, tmp_path,
     names = [win._exp_table.item(r, 0).text()
              for r in range(win._exp_table.rowCount())]
     assert "Rep2" in names
+    win.close()
+
+
+def test_hub_create_experiment_refuses_a_name_windows_cannot_make(
+        qapp, tmp_path, monkeypatch):
+    from PyQt6.QtWidgets import QInputDialog
+
+    from pytrackinganalysis.apps.hub import HubWindow
+
+    _make_project(tmp_path, names=("Rep1",), with_analysis=False)
+    monkeypatch.setattr(QInputDialog, "getText",
+                        staticmethod(lambda *a, **k: ("Rep:2", True)))
+    win = HubWindow(initial_project=str(tmp_path))
+    qapp.processEvents()
+    warned = []
+    monkeypatch.setattr(win, "_warn", warned.append)
+    win._create_experiment()
+    assert not (tmp_path / "Rep:2").exists()
+    assert warned and warned[0].startswith(
+        "'Rep:2' cannot be an experiment's name: it holds \":\", which Windows")
     win.close()
 
 

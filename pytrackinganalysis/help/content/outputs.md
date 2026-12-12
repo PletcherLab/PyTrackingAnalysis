@@ -2,6 +2,8 @@
 
 pyTrack writes outputs at two levels: per-experiment outputs inside each replicate, and Project outputs at the Project root.
 
+Every `.csv` below is UTF-8 with a byte order mark, the mark that tells Excel the file is UTF-8, so `µM` and `°C` show as written on every computer. pandas reads it without being told; in R, use `read.csv(path, fileEncoding = "UTF-8-BOM")`.
+
 ## Experiment outputs
 
 For one loaded replicate, results are written relative to that Experiment Directory.

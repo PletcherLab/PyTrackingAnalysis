@@ -473,8 +473,35 @@ def test_desktop_entries_show_the_apps_name_and_keep_their_identifiers():
 
 
 def test_a_failed_task_shows_a_dialog(hub, no_dialogs):
-    hub._on_task_failed("Run analysis failed:\nTraceback…")
+    hub._on_task_failed("Run analysis failed: no data/ folder\nTraceback…")
     assert no_dialogs["warning"], "a failed analysis looked exactly like a finished one"
+    ## Why, not only that: pyLabKit's worker puts the reason on the first line.
+    assert no_dialogs["warning"][-1][2] == (
+        "Run analysis failed: no data/ folder\n\n"
+        "See the Errors tab for the full traceback.")
+    assert "Traceback…" in hub._err_log.toPlainText()
+
+
+def test_a_table_held_open_in_excel_is_named_with_what_to_do(hub, no_dialogs,
+                                                              monkeypatch):
+    """On Windows a results file open in Excel cannot be replaced: the pop-up names
+    it and says to close it, as pyLabKit's worker words it."""
+    from labkit import worker as kit_worker
+
+    monkeypatch.setattr(kit_worker, "_OPEN_FILES_ARE_LOCKED", True)
+
+    def _task():
+        raise PermissionError(13, "Permission denied",
+                              r"C:\Lab\Study\analysis\Study_Summary.csv")
+
+    worker = kit_worker.TaskWorker("Run analysis", _task)
+    worker.failed.connect(hub._on_task_failed)
+    worker.run()                                      # here, not on a thread
+    said = no_dialogs["warning"][-1][2]
+    assert said.startswith("Run analysis failed: Study_Summary.csv could not be "
+                           "written: it may be open in another program, such as Excel. "
+                           "Close it and run again.")
+    assert "PermissionError" in hub._err_log.toPlainText()
 
 
 # --------------------------------------------------------------------------

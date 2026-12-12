@@ -42,8 +42,9 @@ Use the **?** buttons next to controls for topic-specific help. The full help br
 
 ## On Windows and macOS
 
-- **Close results before running again.** On Windows, close a results file (a `*_Summary.csv` in Excel, a report PDF in a viewer) before you run the analysis again: Windows will not let pyTrack replace a file another program has open, and the run fails with *Permission denied* (the Hub's **Errors** tab names the file).
-- **Folder names every computer can make.** Give Projects and experiment folders names without `< > : " / \ | ? *`, without a trailing dot or space, and not `CON`, `PRN`, `AUX`, `NUL`, `COM1`... or `LPT1`..., so that they open on every computer the lab uses. Windows and macOS ignore case in names, so never let two names differ only in case.
+- **Close results before running again.** On Windows, close a results file (a `*_Summary.csv` in Excel, a report PDF in a viewer) before you run the analysis again: Windows will not let pyTrack replace a file another program has open. The run fails, and its message names the file and says to close it; the Hub's **Errors** tab keeps the full traceback. Whatever stops a task, its message says why on the first line.
+- **Folder names every computer can make.** Give Projects and experiment folders names without `< > : " / \ | ? *`, without a trailing dot or space, and not `CON`, `PRN`, `AUX`, `NUL`, `COM1`... or `LPT1`..., so that they open on every computer the lab uses. pyTrack refuses such a name for anything new, on every system, and says why: **Create project...**, **Create experiment...**, the Config Editor's new project, a file saved under a new name. A folder already on disk is taken as it is. Windows and macOS ignore case in names, so never let two names differ only in case.
+- **Tables open right in Excel.** Every CSV pyTrack writes is UTF-8 with a byte order mark, so Excel shows `µM` and `°C` as written. In R, read one with `read.csv(path, fileEncoding = "UTF-8-BOM")`.
 - **Short paths on Windows.** Windows limits a path to 260 characters unless long paths are turned on. A Project deep inside a long folder, with pyTrack's output names added, can pass that: keep Projects near the top of a drive or share.
 
 ## Stuck?

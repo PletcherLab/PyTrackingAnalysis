@@ -8,6 +8,7 @@ QApplication cannot be created.
 
 from __future__ import annotations
 
+import codecs
 import os
 from pathlib import Path
 
@@ -356,11 +357,26 @@ def test_export_then_import_gives_the_same_trials(window, tmp_path, monkeypatch)
     monkeypatch.setattr(ce.QFileDialog, "getSaveFileName",
                         lambda *a, **kw: (str(target), ""))
     w._export_design_csv()
-    lines = target.read_text().splitlines()
+    ## Filled in Excel, so written with the mark that makes Excel read UTF-8.
+    assert target.read_bytes().startswith(codecs.BOM_UTF8)
+    lines = target.read_text(encoding="utf-8-sig").splitlines()
     assert lines[0] == "Trial,TrackingRegion,Fly,Genotype"
     assert len(lines) == 1 + 9
     assert w.import_design_csv(target)
     assert w._dump_config()["trials"] == before["trials"]
+
+
+def test_export_refuses_a_new_file_name_windows_cannot_make(window, tmp_path, dialogs,
+                                                           monkeypatch):
+    from pytrackinganalysis.apps import config_editor as ce
+
+    w = window()
+    target = tmp_path / "design?.csv"
+    monkeypatch.setattr(ce.QFileDialog, "getSaveFileName",
+                        lambda *a, **kw: (str(target), ""))
+    w._export_design_csv()
+    assert not target.exists()
+    assert dialogs["warning"][0][2].startswith("'design?.csv' cannot be a file's name")
 
 
 # ---------------------------------------------------------------------------

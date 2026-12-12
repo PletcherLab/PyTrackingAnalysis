@@ -9,6 +9,7 @@ import os
 
 import numpy as np
 import pandas as pd
+from . import portable
 from .Arena import Arena
 from .Parameters import Parameters, TrackingType
 
@@ -83,7 +84,7 @@ def stack_summary_files(data_dir='./Data/', output_dir='./'):
             
             for file_path in matching_files:
                 try:
-                    df = pd.read_csv(file_path, keep_default_na=False, na_values=['NaN'])
+                    df = portable.read_table(file_path, keep_default_na=False, na_values=['NaN'])
                     # Add a column to track source file if desired
                     df['SourceFile'] = os.path.relpath(file_path, data_dir).replace(os.sep, '/')
                     all_dataframes.append(df)
@@ -98,7 +99,7 @@ def stack_summary_files(data_dir='./Data/', output_dir='./'):
             
             # Save to output file
             output_file = os.path.join(output_dir, f"Pooled_Summary_{prefix}.csv")
-            combined_df.to_csv(output_file, index=False, na_rep='NA')
+            portable.write_table(combined_df, output_file, na_rep='NA')
             results[prefix] = output_file
             print(f"Created {output_file} with {len(combined_df)} rows from {len(found_files)} files")
         else:
@@ -137,7 +138,7 @@ def stack_summary_facet_files(data_dir='./Data/', output_dir='./'):
             
             for file_path in matching_files:
                 try:
-                    df = pd.read_csv(file_path, keep_default_na=False, na_values=['NaN'])
+                    df = portable.read_table(file_path, keep_default_na=False, na_values=['NaN'])
                     # Add a column to track source file if desired
                     df['SourceFile'] = os.path.relpath(file_path, data_dir).replace(os.sep, '/')
                     all_dataframes.append(df)
@@ -152,7 +153,7 @@ def stack_summary_facet_files(data_dir='./Data/', output_dir='./'):
             
             # Save to output file
             output_file = os.path.join(output_dir, f"Pooled_Summary_Facet_{prefix}.csv")
-            combined_df.to_csv(output_file, index=False, na_rep='NA')
+            portable.write_table(combined_df, output_file, na_rep='NA')
             results[prefix] = output_file
             print(f"Created {output_file} with {len(combined_df)} rows from {len(found_files)} files")
         else:

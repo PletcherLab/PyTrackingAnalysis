@@ -28,7 +28,7 @@ import yaml
 from labkit.io_utils import atomic_write_text
 from labkit.project import experiment as xf
 
-from . import experiment_types, removals, windowing
+from . import experiment_types, portable, removals, windowing
 from .comparisons import canonical_hypotheses
 
 PROJECT_FILENAME = "project.yaml"
@@ -1005,7 +1005,8 @@ class Project:
         Creates the directory and its ``data/`` folder when missing, so this
         serves both "add a new replicate" and "adopt a folder that was already
         sitting in the Project". Never overwrites an existing config — a
-        replicate's region assignments are hand-made.
+        replicate's region assignments are hand-made. A folder it makes must
+        have a name Windows can make, on every system (:mod:`.portable`).
         """
         if not name or name != os.path.basename(name) or name in (".", ".."):
             ## The name is joined onto the Project directory, so a separator
@@ -1017,6 +1018,12 @@ class Project:
         config_path = os.path.join(directory, CONFIG_FILENAME)
         if os.path.isfile(config_path):
             raise FileExistsError(f"'{name}' already has a {CONFIG_FILENAME}")
+        ## A new folder must be one every computer can make; one already in
+        ## the Project is adopted as it is.
+        refusal = "" if os.path.isdir(directory) else \
+            portable.new_name_refusal(name, "an experiment's name")
+        if refusal:
+            raise ValueError(refusal)
         os.makedirs(os.path.join(directory, "data"), exist_ok=True)
         config = self.scaffold_replicate_config()
         atomic_write_text(
@@ -1068,7 +1075,7 @@ class Project:
             ## unit the excluded count is in — are in its per-fly companion.
             per_fly = self._summary_csv(name, "_Summary_PerFly.csv")
             try:
-                df = pd.read_csv(per_fly or path)
+                df = portable.read_table(per_fly or path)
                 status["flies"] = len(df)
                 flag_columns = [c for c in ("LowMovementFlag", "PossiblyDeadFlag")
                                 if c in df.columns]
@@ -1084,7 +1091,7 @@ class Project:
         disagree = None
         if excl:
             try:
-                edf = pd.read_csv(excl)
+                edf = portable.read_table(excl)
                 status["excluded"] = len(edf)
                 status["removed"] = _removal_rows(edf)
                 disagree = _removals_disagree(edf, regions, flies)
@@ -1157,8 +1164,8 @@ class Project:
                 missing.append(name)
                 continue
             fpath = self._summary_csv(name, "_Summary_Facet.csv")
-            found.append((name, pd.read_csv(path),
-                          pd.read_csv(fpath) if fpath else None,
+            found.append((name, portable.read_table(path),
+                          portable.read_table(fpath) if fpath else None,
                           self._summary_csv(name, "_Excluded.csv")))
         if any(fdf is not None for _n, _df, fdf, _e in found):
             missing += [name for name, _df, fdf, _e in found if fdf is None]
@@ -1174,7 +1181,7 @@ class Project:
                 facets.append(fdf)
             if epath:
                 try:
-                    edf = pd.read_csv(epath)
+                    edf = portable.read_table(epath)
                     if len(edf):
                         edf.insert(0, "Experiment", name)
                         excludeds.append(edf)
@@ -1195,7 +1202,7 @@ class Project:
             path = self._summary_csv(name, suffix)
             if path is None:
                 continue
-            frame = pd.read_csv(path)
+            frame = portable.read_table(path)
             frame.insert(0, "Experiment", name)
             frames.append(frame)
         return pd.concat(frames, ignore_index=True) if frames else None
@@ -1211,24 +1218,24 @@ class Project:
         os.makedirs(self.analysis_path, exist_ok=True)
         written = []
         path = os.path.join(self.analysis_path, f"{self.name}_Summary.csv")
-        summary.to_csv(path, index=False, na_rep="NA")
+        portable.write_table(summary, path, na_rep="NA")
         written.append(path)
         if facet is not None:
             path = os.path.join(self.analysis_path,
                                 f"{self.name}_Summary_Facet.csv")
-            facet.to_csv(path, index=False, na_rep="NA")
+            portable.write_table(facet, path, na_rep="NA")
             written.append(path)
         path = os.path.join(self.analysis_path, f"{self.name}_Excluded.csv")
-        excluded.to_csv(path, index=False, na_rep="NA")
+        portable.write_table(excluded, path, na_rep="NA")
         written.append(path)
         stats_text = self.stats_text(summary, facet)
         path = os.path.join(self.analysis_path, f"{self.name}_Stats.txt")
-        with open(path, "w", encoding="utf-8") as handle:
+        with open(path, "w", encoding="utf-8", newline="\n") as handle:
             handle.write(stats_text)
         written.append(path)
         for suffix, table in self._appendix(summary)[1].items():
             path = os.path.join(self.analysis_path, f"{self.name}{suffix}")
-            table.to_csv(path, index=False, na_rep="NA")
+            portable.write_table(table, path, na_rep="NA")
             written.append(path)
         written += self._write_experiment_tables(summary, facet)
         ## The AI narrative is a derivative of one Combined Analysis; a stale
@@ -1254,7 +1261,7 @@ class Project:
         written = []
         for name, table in tables.items():
             path = os.path.join(self.analysis_path, name)
-            table.to_csv(path, index=False, na_rep="NA")
+            portable.write_table(table, path, na_rep="NA")
             written.append(path)
         for name in (f"{self.name}{self.EXPERIMENT_TABLE_SUFFIX}",
                      xf.corrected_name(f"{self.name}_Summary.csv"),
@@ -1833,7 +1840,7 @@ class Project:
         stamp = _dt.now().strftime("%Y-%m-%d %H:%M")
         path = self._ai_summary_path()
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, "w", encoding="utf-8") as handle:
+        with open(path, "w", encoding="utf-8", newline="\n") as handle:
             handle.write(f"{self._AI_SUMMARY_MARKER}{provider} {model}, "
                          f"{stamp}\n\n{text.strip()}\n")
         write_narrative_md(

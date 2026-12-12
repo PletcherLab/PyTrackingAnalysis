@@ -187,9 +187,18 @@ usually with no test failing in this repository.
       `read_text`, `write_text`, and in `subprocess.run(..., text=True)`. Windows'
       default is its own code page, which garbles `µ` or `w¹¹¹⁸`, or cannot write them.
       Excel on Windows saves CSV in cp1252: read UTF-8 first, then cp1252.
-    - Write a path inside a file with `/`, relative where it can be, and read `\` too. A
-      relative path cannot cross drives on Windows (`os.path.relpath` raises
-      `ValueError`): say so in a sentence.
+    - Write the tables an analysis writes for people (results, summaries, statistics,
+      exports) as `encoding="utf-8-sig"`, so Excel on Windows shows `µ` and `°`; read
+      them back as `utf-8-sig` (Scott, 2026-12-12). LabData's readers accept the mark.
+      Exclusion files, member files, configs and other files read as input keep their
+      own encoding.
+    - Write every text file with `\n` line endings, on Windows too (`newline="\n"`;
+      a `csv` writer keeps `newline=""`), so a file is the same bytes on every computer
+      (Scott, 2026-12-12). pyLabKit's `atomic_write_text` does so unless told otherwise.
+    - Write a path inside a file with `/`, relative to the file's folder (a Project's
+      member paths too: Scott, 2026-12-12), and read `\` too. A relative path cannot
+      cross drives on Windows (`os.path.relpath` raises `ValueError`): then write it
+      absolute, or say so in a sentence.
     - Compare paths without regard to case on Windows and on a Mac. `os.path.normcase`
       folds case only on Windows.
     - Expect a file to be open in another program on Windows (a CSV in Excel, a PDF in a
@@ -197,8 +206,12 @@ usually with no test failing in this repository.
       close it. pyLabKit's `atomic_write_text` tries again for a moment, then says so.
     - Refuse a name a person types for a new folder or file that Windows cannot make:
       one holding `< > : " / \ | ? *`, ending in a dot or a space, or `CON`, `PRN`,
-      `AUX`, `NUL`, `COM1` to `COM9`, `LPT1` to `LPT9`. The Lab Hub refuses such a `name`
-      value before a Job starts.
+      `AUX`, `NUL`, `COM1` to `COM9`, `LPT1` to `LPT9`. pyLabKit's `labkit.names` holds
+      the rule (`name_problem`). A folder already on disk is taken as it is. The Lab Hub
+      refuses such a `name` value before a Job starts.
+    - When a task fails in a window, say why in the message, not only in the log:
+      pyLabKit's worker puts the reason on the failure's first line, and `{reason}` in a
+      `failure_text`.
     - Start any subprocess on Windows with `creationflags=subprocess.CREATE_NO_WINDOW`,
       so no console flashes up.
 

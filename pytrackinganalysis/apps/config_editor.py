@@ -70,6 +70,7 @@ from .. import APP_NAME
 from .. import config_validation
 from .. import design_csv
 from .. import layout
+from .. import portable
 from .. import experiment_types as _et
 from .. import project as project_mod
 from .. import ui as _pytrack_ui  # noqa: F401 - pyTrack's choices for the kit
@@ -345,11 +346,16 @@ class ConfigEditorWindow(QMainWindow):
         Makes ``<parent>/<name>/`` with ``data/``, ``analysis/``, ``qc/`` and a
         minimal, intentionally-incomplete ``tracking_config.yaml`` from the
         type's scaffold (rig unset, required regions stubbed). Pure filesystem
-        work — no Qt — so it is unit-testable. Raises if the folder exists.
+        work — no Qt — so it is unit-testable. Raises if the folder exists, and
+        ``ValueError`` for a name Windows cannot make, on every system
+        (:mod:`pytrackinganalysis.portable`).
         """
         project = Path(parent_dir) / name
         if project.exists():
             raise FileExistsError(f"'{project}' already exists.")
+        refusal = portable.new_name_refusal(name, "a project folder's name")
+        if refusal:
+            raise ValueError(refusal)
         (project / "data").mkdir(parents=True, exist_ok=False)
         (project / "analysis").mkdir(exist_ok=True)
         (project / "qc").mkdir(exist_ok=True)
@@ -373,6 +379,12 @@ class ConfigEditorWindow(QMainWindow):
         name, ok = QInputDialog.getText(self, "New project", "Project folder name:")
         name = name.strip()
         if not ok or not name:
+            return
+        ## Asked before the place: a name Windows cannot make is refused on
+        ## every system, wherever it would go.
+        refusal = portable.new_name_refusal(name, "a project folder's name")
+        if refusal:
+            QMessageBox.warning(self, "New project", refusal)
             return
         parent = QFileDialog.getExistingDirectory(self, "Choose where to create the project")
         if not parent:
@@ -626,8 +638,15 @@ class ConfigEditorWindow(QMainWindow):
             "CSV files (*.csv);;All files (*)")
         if not path:
             return
+        refusal = portable.new_path_refusal(path, "a file's name")
+        if refusal:
+            QMessageBox.warning(self, "Export design CSV", refusal)
+            return
         try:
-            atomic_write_text(path, lambda handle: handle.write(text))
+            ## Filled in Excel, so written as the result tables are: with the
+            ## mark that makes Excel read it as UTF-8. Import reads it back.
+            atomic_write_text(path, lambda handle: handle.write(text),
+                              encoding=portable.TABLE_ENCODING)
         except OSError as err:
             QMessageBox.critical(self, "Export design CSV", f"Could not write it:\n{err}")
             return
@@ -647,6 +666,10 @@ class ConfigEditorWindow(QMainWindow):
         path, _ = QFileDialog.getSaveFileName(
             self, "Save config", start, "YAML files (*.yaml *.yml);;All files (*)"
         )
+        refusal = portable.new_path_refusal(path, "a file's name") if path else ""
+        if refusal:
+            QMessageBox.warning(self, "Save config", refusal)
+            return
         ## Only a file that was written is adopted: a refused save leaves the
         ## window on its own file, with its unsaved removals still ticked.
         if path and self._write(Path(path)):

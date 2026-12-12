@@ -52,6 +52,7 @@ from labkit.ui import settings as ui_settings
 from labkit.ui.excepthook import install_excepthook
 
 from .. import APP_NAME
+from .. import portable
 from .. import pubfigures as pf
 from ..help import HelpButton, topbar_help_button
 from .. import ui as _pytrack_ui  # noqa: F401 - pyTrack's choices for the kit
@@ -901,6 +902,10 @@ class PlotEditorWindow(QMainWindow):
             return
         if not path.lower().endswith(f".{fmt}"):
             path += f".{fmt}"
+        refusal = portable.new_path_refusal(path, "a file's name")
+        if refusal:
+            QMessageBox.warning(self, f"Save {fmt.upper()}", refusal)
+            return
         spec, style = self._current_spec(), self._current_style()
         try:
             g = pf.build_ggplot(self._current_data(), spec, style)

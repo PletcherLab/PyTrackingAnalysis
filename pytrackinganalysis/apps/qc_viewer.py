@@ -67,6 +67,7 @@ from labkit.ui.table_model import DataFrameModel
 
 from .. import APP_NAME
 from .. import Experiment as ExperimentMod
+from .. import portable
 from .. import removals
 from ..help import topbar_help_button
 from ._removed_flies_panel import RemovedFliesPanel
@@ -695,8 +696,12 @@ class QcViewerWindow(QMainWindow):
         )
         if not path:
             return
+        refusal = portable.new_path_refusal(path, "a file's name")
+        if refusal:
+            QMessageBox.warning(self, "Export data_quality.csv", refusal)
+            return
         try:
-            self._dq.to_csv(path, index=False)
+            portable.write_table(self._dq, path)
         except Exception as err:  # noqa: BLE001
             self._log_issue(f"[qc] export failed: {err}")
             QMessageBox.critical(self, "Export failed", str(err))

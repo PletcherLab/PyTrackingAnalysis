@@ -84,10 +84,14 @@ uv run pytrack-install-desktop
 
 **On Windows**, close a results file (a `*_Summary.csv` in Excel, a report
 PDF in a viewer) before you run the analysis again: Windows will not let
-pyTrack replace a file another program has open, and the run fails with
-*Permission denied* (the Hub's **Errors** tab names the file). Give Projects
-and experiment folders names without `< > : " / \ | ? *`, so that they open
-on every computer the lab uses. See the [user guide](doc/guide.md) §2.4.
+pyTrack replace a file another program has open, and the run fails with a
+message that names the file and says to close it. Give Projects and
+experiment folders names without `< > : " / \ | ? *`, so that they open on
+every computer the lab uses: pyTrack refuses such a name for anything new,
+on every system. Every CSV pyTrack writes is UTF-8 with a byte order mark,
+so Excel shows `µM` and `°C` as written; read one in R with
+`read.csv(path, fileEncoding = "UTF-8-BOM")`. See the
+[user guide](doc/guide.md) §2.4.
 
 ## Quick start
 

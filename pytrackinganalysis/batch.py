@@ -610,7 +610,7 @@ def write_batch_narrative(batch_dir, text: str, provider: str, model: str,
         text.strip(),
         "",
     ]
-    with open(path, "w", encoding="utf-8") as handle:
+    with open(path, "w", encoding="utf-8", newline="\n") as handle:
         handle.write("\n".join(lines))
     return path
 

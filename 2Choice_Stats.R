@@ -2,7 +2,8 @@ rm(list=ls())
 library(ggplot2)
 library(dplyr)
 library(tidyr)
-tmp<-read.csv("MaxIRSetup_Summary_Facet.csv")
+## pyTrack writes its tables as UTF-8 with a byte order mark, for Excel.
+tmp<-read.csv("MaxIRSetup_Summary_Facet.csv", fileEncoding = "UTF-8-BOM")
 
 tmp <- tmp %>%
   separate(col = Treatment,

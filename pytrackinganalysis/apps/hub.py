@@ -78,6 +78,7 @@ from labkit.ui.excepthook import install_excepthook
 from labkit.worker import TaskWorker, capture_figures, shutdown_worker
 
 from .. import Experiment as ExperimentMod
+from .. import portable
 from .batch_preflight import (
     BatchPreflightDialog,
     PROJECT_COLUMN_MAX_WIDTH,
@@ -1700,6 +1701,11 @@ class HubWindow(QMainWindow):
             self._warn(
                 f"'{name}' already exists.\n\nUse 'Initialize existing "
                 "directory…' to give the directory you already have a config.")
+            return
+        ## A new folder only: one already there is taken as it is.
+        refusal = portable.new_name_refusal(name, "an experiment's name")
+        if refusal:
+            self._warn(refusal)
             return
         if self._create_replicate_config(name) is None:
             return
@@ -3459,7 +3465,7 @@ class HubWindow(QMainWindow):
             self._reveal_after_load = None
             self._load_ready = False
             self._log_issue(msg)
-            self._warn("Failed to load experiment — see Output for details.")
+            self._warn(_failure_text(msg, "Failed to load experiment."))
 
         self._log.append_line(f"Loading experiment from {project_dir}…")
         # Don't pop QC artifacts as Hub tabs — the QC viewer (auto-launched on
@@ -3603,7 +3609,7 @@ class HubWindow(QMainWindow):
 
         def _on_fail(msg: str) -> None:
             self._log_issue(msg)
-            self._warn(f"Plot failed: {title} — see the Errors tab.")
+            self._warn(_failure_text(msg, f"Plot failed: {title}."))
 
         self._spawn_task_with_callbacks(f"Plot {title}", _do, _on_ok, _on_fail)
 
@@ -3924,11 +3930,8 @@ class HubWindow(QMainWindow):
         # An Errors-tab badge alone left a failed run looking like a finished
         # one; _load_experiment already pops a dialog, so do the same here.
         self._log_issue(msg)
-        headline = msg.splitlines()[0] if msg else "The task failed."
-        QMessageBox.warning(
-            self, APP_NAME,
-            f"{headline}\n\nSee the Errors tab for the full traceback.",
-        )
+        QMessageBox.warning(self, APP_NAME,
+                            _failure_text(msg, "The task failed."))
 
     def _on_task_finished(self, worker: TaskWorker) -> None:
         is_load = getattr(worker, "task_name", None) in self._LOAD_TASKS
@@ -4320,6 +4323,15 @@ def _wrap_layout(layout) -> QWidget:
     return host
 
 
+def _failure_text(msg: str, fallback: str) -> str:
+    """What a failed task's pop-up says: the failure's first line, which names the
+    task and why it stopped (pyLabKit's worker puts the reason there and, on Windows,
+    names a file held open in Excel with what to do), then where the traceback is.
+    The Errors tab keeps the whole message."""
+    headline = msg.splitlines()[0].strip() if msg and msg.strip() else ""
+    return f"{headline or fallback}\n\nSee the Errors tab for the full traceback."
+
+
 def _fmt_kwargs(kwargs: dict) -> str:
     if not kwargs:
         return ""
@@ -4355,7 +4367,7 @@ def _run_pairwise_flat(exp) -> None:
     path = os.path.join(
         exp.analysis_path, f"{exp.arena.experiment_name}_Stats_flat.txt"
     )
-    with open(path, "w", encoding="utf-8") as f:
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
         f.write(text)
     print(f"Saved: {path}")
 
@@ -4533,6 +4545,9 @@ class ProjectInfoDialog(QDialog):
         ## The keys the widgets do not show belong to the design loaded for
         ## THIS directory; another directory's must not ride along.
         self._loaded_design = {}
+        ## The name project.yaml holds now: kept as it is, as a folder on disk
+        ## is, and only a new one is checked (_new_name_refusal).
+        self._loaded_name = ""
         self.experiment_box.setChecked(True)     # a new Project's default
         if self._initialize:
             ## Name follows the directory, always. The design is still worth
@@ -4554,7 +4569,8 @@ class ProjectInfoDialog(QDialog):
                     meta = _yaml.safe_load(handle) or {}
             except Exception:  # noqa: BLE001
                 meta = {}
-            self.name_edit.setText(str(meta.get("name") or ""))
+            self._loaded_name = str(meta.get("name") or "")
+            self.name_edit.setText(self._loaded_name)
             self.notes_edit.setPlainText(str(meta.get("notes") or ""))
             from labkit.project import experiment as _xf
             try:
@@ -4890,6 +4906,21 @@ class ProjectInfoDialog(QDialog):
             path = parent
         return path
 
+    def _new_name_refusal(self, directory: str) -> str:
+        """Why the folders this would make, or the Project name typed, cannot be
+        used: a name Windows cannot make is refused on every system
+        (:mod:`pytrackinganalysis.portable`). A folder already on disk, and the
+        name project.yaml already holds, are taken as they are."""
+        refusal = portable.new_path_refusal(directory)
+        name = self.name_edit.text().strip()
+        if not refusal and name and name != self._loaded_name:
+            ## It names files, not a folder: say which.
+            refusal = portable.new_name_refusal(
+                name, "the Project's name",
+                note=(f"The Project's result files are named after it "
+                      f"({name}_Summary.csv, {name}_report.pdf)."))
+        return refusal
+
     def _save(self) -> None:
         directory = self.dir_edit.text().strip()
         if not directory:
@@ -4901,6 +4932,11 @@ class ProjectInfoDialog(QDialog):
         if self._initialize:
             directory = self._resolve_existing_directory(directory)
             if directory is None:
+                return
+        else:
+            refusal = self._new_name_refusal(directory)
+            if refusal:
+                QMessageBox.warning(self, self.windowTitle(), refusal)
                 return
         design = self._build_design()
         if design is None:

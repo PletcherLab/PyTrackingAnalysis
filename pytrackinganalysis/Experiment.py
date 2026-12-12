@@ -17,6 +17,7 @@ from . import ddrop
 from . import config_validation
 from . import experiment_types
 from . import layout
+from . import portable
 from . import removals
 
 ## The rig spellings the config accepts. config_validation owns this table so
@@ -904,7 +905,7 @@ class Experiment:
         if save:
             path = os.path.join(self.analysis_path,
                                 f"{self.arena.experiment_name}_experiment_summary.txt")
-            with open(path, 'w', encoding='utf-8') as f:
+            with open(path, 'w', encoding='utf-8', newline='\n') as f:
                 f.write(text)
             print(f"\nSaved: {path}")
 
@@ -1106,7 +1107,7 @@ class Experiment:
 
         if save:
             path = os.path.join(self.qc_path, f"{self.arena.experiment_name}_data_quality.csv")
-            dq.to_csv(path, index=False, na_rep='NA')
+            portable.write_table(dq, path, na_rep='NA')
             print(f"\nSaved: {path}")
 
     def run_qc(self, cutoffs=None, qc_cutoff: float = 0.9) -> None:
@@ -1309,7 +1310,7 @@ class Experiment:
         summary = self.arena.summarize()
         summary = self._with_flag_column(summary)
         path = os.path.join(self.analysis_path, f"{self.arena.experiment_name}_Summary.csv")
-        summary.to_csv(path, index=False, na_rep='NA')
+        portable.write_table(summary, path, na_rep='NA')
         print(f"Saved: {path}")
 
         ## A pairwise tracker's summaries are one row per Pair (ADR-0013); the
@@ -1329,7 +1330,7 @@ class Experiment:
         if excluded is not None:
             path_excl = os.path.join(self.analysis_path,
                                      f"{self.arena.experiment_name}_Excluded.csv")
-            excluded.to_csv(path_excl, index=False, na_rep='NA')
+            portable.write_table(excluded, path_excl, na_rep='NA')
             print(f"Saved: {path_excl} ({len(excluded)} excluded)")
 
         summary_facet = None
@@ -1338,7 +1339,7 @@ class Experiment:
             summary_facet = self._with_flag_column(summary_facet)
             path_facet = os.path.join(self.analysis_path,
                                       f"{self.arena.experiment_name}_Summary_Facet.csv")
-            summary_facet.to_csv(path_facet, index=False, na_rep='NA')
+            portable.write_table(summary_facet, path_facet, na_rep='NA')
             print(f"Saved: {path_facet}")
             if per_fly:
                 self._save_per_fly(self.arena.summarize_facet(cutoffs=cutoffs, per_fly=True),
@@ -1354,7 +1355,7 @@ class Experiment:
         """Write a companion of the summary (a Pair summary's flies, a DDrop
         summary's trials) to analysis_path."""
         path = os.path.join(self.analysis_path, f"{self.arena.experiment_name}{suffix}")
-        self._with_flag_column(frame).to_csv(path, index=False, na_rep='NA')
+        portable.write_table(self._with_flag_column(frame), path, na_rep='NA')
         print(f"Saved: {path}")
 
     def _with_flag_column(self, summary):
@@ -1492,13 +1493,13 @@ class Experiment:
 
         if save:
             path = os.path.join(self.analysis_path, f"{self.arena.experiment_name}_Stats.txt")
-            with open(path, 'w', encoding='utf-8') as f:
+            with open(path, 'w', encoding='utf-8', newline='\n') as f:
                 f.write(stats_text)
             print(f"Saved: {path}")
             for suffix, table in appendix_tables.items():
                 path = os.path.join(self.analysis_path,
                                     f"{self.arena.experiment_name}{suffix}")
-                table.to_csv(path, index=False, na_rep='NA')
+                portable.write_table(table, path, na_rep='NA')
                 print(f"Saved: {path}")
 
         return stats_text
@@ -2035,7 +2036,7 @@ class Experiment:
                 pass
             return
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, "w", encoding="utf-8") as handle:
+        with open(path, "w", encoding="utf-8", newline="\n") as handle:
             handle.write(text + "\n")
 
     # ------------------------------------------------------------------
@@ -2086,7 +2087,7 @@ class Experiment:
         stamp = _dt.now().strftime("%Y-%m-%d %H:%M")
         path = self._ai_summary_path()
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, "w", encoding="utf-8") as handle:
+        with open(path, "w", encoding="utf-8", newline="\n") as handle:
             handle.write(f"{self._AI_SUMMARY_MARKER}{provider} {model}, "
                          f"{stamp}\n\n{text.strip()}\n")
         write_narrative_md(

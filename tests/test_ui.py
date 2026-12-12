@@ -390,6 +390,14 @@ def test_scaffold_project_creates_a_shaped_incomplete_valence_project(qapp, tmp_
     assert any("tracking_rig" in p for p in problems)
 
 
+def test_scaffold_project_refuses_a_name_windows_cannot_make(qapp, tmp_path):
+    from pytrackinganalysis.apps.config_editor import ConfigEditorWindow
+
+    with pytest.raises(ValueError, match="'Max IR.' cannot be a project folder's name"):
+        ConfigEditorWindow.scaffold_project(tmp_path, "Max IR.", "Valence")
+    assert list(tmp_path.iterdir()) == []
+
+
 def test_scaffold_project_refuses_to_overwrite(qapp, tmp_path):
     from pytrackinganalysis.apps.config_editor import ConfigEditorWindow
     (tmp_path / "Dup").mkdir()

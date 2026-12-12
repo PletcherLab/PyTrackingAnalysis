@@ -13,6 +13,7 @@ from . import ddrop
 from . import Parameters
 from . import ExperimentalDesign
 from . import windowing
+from . import portable
 import glob
 from natsort import natsorted
 import seaborn as sns
@@ -563,8 +564,8 @@ class Arena:
         if(copy_to_clipboard):
             all_summaries.to_clipboard(index=False, na_rep='NA')
         if(write_to_csvfile==True):
-            all_summaries.to_csv(self._output_path("_Summary_Facet_NA.csv"),
-                                 index=False, na_rep='NA')
+            portable.write_table(all_summaries, self._output_path("_Summary_Facet_NA.csv"),
+                                 na_rep='NA')
         return all_summaries
     
     
@@ -718,7 +719,7 @@ class Arena:
         if(copy_to_clipboard):
             all_summaries.to_clipboard(index=False, na_rep='NA')
         if(write_to_csvfile==True):
-            all_summaries.to_csv(self._output_path("_Summary.csv"), index=False, na_rep='NA')
+            portable.write_table(all_summaries, self._output_path("_Summary.csv"), na_rep='NA')
         return all_summaries
     
 #endregion ########### Basic Computation Functions ############
@@ -1809,7 +1810,7 @@ class Arena:
         )
         if write_to_csvfile:
             path = self._output_path("_EventDuration_Summary_Facet.csv")
-            all_results.to_csv(path, index=False)
+            portable.write_table(all_results, path)
         return all_results
 
     def analyze_distance_by_light(self, range_minutes=(0, 0)):
@@ -1898,7 +1899,7 @@ class Arena:
             all_results.to_clipboard(index=False)
         if write_to_csvfile:
             path = self._output_path("_DistanceByLight_Facet.csv")
-            all_results.to_csv(path, index=False)
+            portable.write_table(all_results, path)
         return all_results
 
 #endregion ########### Special Analysis Functions ############

@@ -34,6 +34,7 @@ from PyQt6.QtWidgets import (
     QVBoxLayout,
 )
 
+from .. import portable
 from .. import project as prj
 from .. import removals
 from ..help import HelpButton
@@ -94,8 +95,6 @@ def _tracked_regions(experiment_dir):
     its well had been empty all along, and so would a fly the low-transition
     criterion caught.
     """
-    import pandas as pd
-
     def regions_in(pattern, reject=None):
         matches = [p for p in glob.glob(os.path.join(str(experiment_dir),
                                                      "analysis", pattern))
@@ -103,7 +102,7 @@ def _tracked_regions(experiment_dir):
         if not matches:
             return None
         try:
-            frame = pd.read_csv(sorted(matches)[0])
+            frame = portable.read_table(sorted(matches)[0])
         except Exception:  # noqa: BLE001
             return None
         if "TrackingRegion" not in frame.columns:

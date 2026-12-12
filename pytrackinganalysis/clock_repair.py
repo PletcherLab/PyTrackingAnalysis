@@ -63,6 +63,8 @@ from natsort import natsorted
 
 from labkit.io_utils import atomic_write_text
 
+from .portable import new_path_refusal
+
 HOUR_MS = 3_600_000.0
 
 #: A backward step smaller than this is timestamp jitter, not a rollback.
@@ -426,7 +428,8 @@ def backup_originals(files: Sequence[Path], backup_dir: Path, report: RepairRepo
         "To restore the originals, copy these CSV files back over data/.",
         "",
     ]
-    (backup_dir / "README.txt").write_text("\n".join(lines), encoding="utf-8")
+    (backup_dir / "README.txt").write_text("\n".join(lines), encoding="utf-8",
+                                           newline="\n")
 
 
 def _inside(path, folder) -> bool:
@@ -500,7 +503,7 @@ def write_repaired_copy(data_dir: Path, out_dir: Path, offset, report: RepairRep
         "To analyse this copy, point the experiment's data_folder: at this folder.",
         "",
     ]
-    (out_dir / readme).write_text("\n".join(lines), encoding="utf-8")
+    (out_dir / readme).write_text("\n".join(lines), encoding="utf-8", newline="\n")
 
 
 def repair_export(target, *, backup_dir=None, out_dir=None, dry_run: bool = False,
@@ -525,6 +528,12 @@ def repair_export(target, *, backup_dir=None, out_dir=None, dry_run: bool = Fals
         raise ValueError("backup_dir and out_dir do not mix: an out-of-place "
                          "repair leaves the originals untouched, so it makes "
                          "no backup.")
+    ## A folder typed for the backup or the copy, when it is new, must be one
+    ## Windows can make, on every system: the copy is shared between them.
+    for folder in (backup_dir, out_dir):
+        refusal = new_path_refusal(folder) if folder is not None else ""
+        if refusal:
+            raise ValueError(refusal.replace("\n\n", " "))
     referenced = _referenced_location(Path(target)) if Path(target).is_dir() else None
     if referenced is not None and out_dir is None and not dry_run:
         raise ValueError(
