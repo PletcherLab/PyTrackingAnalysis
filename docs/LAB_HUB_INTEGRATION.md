@@ -153,7 +153,13 @@ usually with no test failing in this repository.
    the section for this app below.
 9. **Keep `uv sync` enough.** `uv sync` at the clone's root must build everything the app
    needs, with nothing typed. The Lab Hub's **Rebuild its environment…** runs
-   `uv sync --inexact`, only after showing the person what it would change.
+   `uv sync --inexact`, only after showing the person what it would change. **Get the
+   latest** runs it too, on every app, once each clone is on the newest `alpha_trial`
+   (ADR-0013).
+   - Commit `uv.lock` in step with `pyproject.toml`, and, for an app built on pyLabKit,
+     with pyLabKit's. When uv has to write the lock again during **Get the latest**, the
+     Lab Hub puts the committed one back, so the clone is not left changed, and the
+     tester's report says the lock is behind.
 10. **A Job does a window's work with no window, and writes only where that window would**
     (clause 12, widened on 2026-12-02). This holds for any Job pyTrack publishes.
     - Name it in `labapp.toml`, in format 2. Nothing runs that is not named there.
