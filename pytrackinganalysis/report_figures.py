@@ -679,12 +679,19 @@ def _fmt_p(value) -> str:
 
 
 def ddrop_analysis_blocks(flies, trials, observation, title,
-                          max_effects: int = 15, measures=None) -> list:
+                          max_effects: int = 15, measures=None,
+                          block: bool = True, figure_flies=None,
+                          figure_caption: str = "") -> list:
     """The DDrop analyses (ADR-0023) as report blocks, for one recording or
     a Project's pooled flies: latency curves and their tests, reaching the
     top, the measures' structure and Climbing Index, and the effect table.
     A block that cannot be built is skipped. *measures* are the ones the
-    key-measures figure plots, the tested ones; None means the default."""
+    key-measures figure plots, the tested ones; None means the default.
+
+    In a Project: *block* is its Experiment factor (the replicate stratifies
+    and adjusts the models); *figure_flies* are the flies the key-measures
+    figure draws, corrected to the average experiment where the experiments
+    differ, and *figure_caption* says so."""
     from . import ddrop_analysis as da
 
     from . import ddrop
@@ -700,7 +707,8 @@ def ddrop_analysis_blocks(flies, trials, observation, title,
                 checkpoint_seconds=ddrop.DEFAULT_CHECKPOINT_SECONDS)
         measures = [name for name in measures if name in flies.columns]
         blocks.append(_fig_to_block(
-            da.metrics_figure(flies, measures, title),
+            da.metrics_figure(flies if figure_flies is None else figure_flies,
+                              measures, title),
             title="Key measures, per fly",
             caption="One dot per fly, its trials averaged"
                     + (", every replicate's flies pooled" if project else "")
@@ -708,14 +716,15 @@ def ddrop_analysis_blocks(flies, trials, observation, title,
                     + "; ".join(f"{name}: {ddrop.metric_label(name)}"
                                 for name in measures)
                     + ". Latencies count only the trials the fly was knocked "
-                      "down in."))
+                      "down in."
+                    + (f" {figure_caption}" if figure_caption else "")))
     except Exception:  # noqa: BLE001
         plt.close("all")
 
     tests = []
     if trials is not None:
         try:
-            tests = da.latency_tests(trials, observation)
+            tests = da.latency_tests(trials, observation, block=block)
             blocks.append(_fig_to_block(
                 da.latency_figure(trials, observation, title, tests),
                 title="Latency to each height",
@@ -741,7 +750,12 @@ def ddrop_analysis_blocks(flies, trials, observation, title,
             levels.append(m.Level.OK if r["p"] < 0.05 else None)
     if trials is not None:
         try:
-            reached = da.reached_tests(trials)
+            reached = da.reached_tests(trials, block=block)
+            gee = "logistic GEE"
+            if reached["adjusted"]:
+                gee += f"; experiments differ? p = {_fmt_p(reached['p_experiment'])}"
+            elif reached["experiment_note"]:
+                gee += f"; replicates pooled: {reached['experiment_note']}"
             for r in reached["rows"] or [None]:
                 counts = ", ".join(f"{t} {a}/{n}"
                                    for t, (a, n) in reached["reached"].items())
@@ -753,7 +767,7 @@ def ddrop_analysis_blocks(flies, trials, observation, title,
                 rows.append([f"Reached {reached['height']}%", counts,
                              f"{r['level']} vs {r['reference']}: OR {r['or']:.2f} "
                              f"[{r['lo']:.2f}, {r['hi']:.2f}]",
-                             _fmt_p(r["p"]), "—", reached["note"] or "logistic GEE"])
+                             _fmt_p(r["p"]), "—", reached["note"] or gee])
                 levels.append(m.Level.OK if r["p"] < 0.05 else None)
         except Exception:  # noqa: BLE001
             pass
@@ -766,8 +780,11 @@ def ddrop_analysis_blocks(flies, trials, observation, title,
                     "logistic GEE (odds ratio > 1: reaches 90% more often), each "
                     "treatment against the first, standard errors clustered by "
                     "fly so repeated drops of one fly count once"
-                    + ("; stratified by (Cox) or adjusted for (GEE) replicate"
-                       if project else "")
+                    + ("; stratified by (Cox) or adjusted for (GEE) replicate, "
+                       "where the replicate can be told apart from the "
+                       "treatment" if project and block
+                       else "; replicates pooled (the experiment is not "
+                            "treated as a factor)" if project else "")
                     + ". Log-rank treats every trial as independent. Exploratory; "
                       "uncorrected."))
 
@@ -1204,7 +1221,8 @@ def _metric_tier_labels(experiment) -> dict:
 
 
 def permutation_tables(results: dict, tier_of: dict | None = None,
-                       project: bool = False, design=None) -> list:
+                       project: bool = False, design=None,
+                       blocked: bool = True) -> list:
     """The Permutation Test policy's results (``{metric: phase_results}``) as
     report tables — one for treatment comparisons, one for tests against
     indifference — shared by the experiment and Project reports.
@@ -1212,9 +1230,12 @@ def permutation_tables(results: dict, tier_of: dict | None = None,
     The permutation p is the headline: it alone drives the highlight and the
     Significant column; Welch (and, in a Project, mixed-model) p sit beside
     it as context. A one-sided row's p carries a dagger, and the caption
-    names the prediction.
+    names the prediction. *blocked* False: a Project whose Experiment factor
+    is off, shuffled among every replicate's flies.
     """
     from . import comparisons, indifference
+
+    blocked = blocked and project
 
     rows, levels, one_rows, one_levels = [], [], [], []
     hypotheses: list[str] = []
@@ -1279,14 +1300,17 @@ def permutation_tables(results: dict, tier_of: dict | None = None,
             "Permutation p: the headline — each pair's "
             + ("replicate-adjusted Welch t (its contrast in Value ~ replicate "
                "+ treatment, over a heteroscedasticity-robust standard error) "
-               if project else "Welch t ")
+               if blocked else "Welch t ")
             + f"located among {_shuffles_text()} relabellings of the flies"
-            + (", shuffled within each replicate" if project else "")
+            + (", shuffled within each replicate" if blocked
+               else ", every replicate's flies pooled (the experiment is not "
+                    "treated as a factor)" if project else "")
             + (" and within each stratum of the other factors (each factor is "
                "compared within every level of the others)" if stratified else "")
             + "; max-T across the pairs of a comparison with three or more "
             "levels. It alone decides significance (α = 0.05, highlighted). "
-            + ("Model p: the same t on a t distribution (Satterthwaite df); "
+            + ("Model p: the same t on a t distribution (Satterthwaite df"
+               + ("" if blocked else "; Welch's t-test") + "); "
                "Mixed p: linear mixed model with a per-replicate random "
                "intercept — both context, Holm-adjusted with three or more "
                "levels" if project else
@@ -1300,11 +1324,15 @@ def permutation_tables(results: dict, tier_of: dict | None = None,
         caption = (
             "One treatment level, so no between-treatment comparison: each "
             "phase's PI is tested against 0 and Percentage against 0.5 (50%). "
-            "Sign-flip p: the headline — the one-sample t located among "
-            f"{_shuffles_text()} random sign flips of each fly's distance from "
+            "Sign-flip p: the headline — the "
+            + ("replicate-adjusted t (the mean of the replicates' means over "
+               "its robust standard error) " if blocked else "one-sample t ")
+            + f"located among {_shuffles_text()} random sign flips of each "
+            "fly's distance from "
             "the null (assumes values symmetric about it under no "
             "preference); it alone decides significance (α = 0.05, "
             "highlighted). t-test p: one-sample t-test"
+            + (" of the pooled flies" if blocked else "")
             + ("; Mixed p: intercept-only mixed model with a per-replicate "
                "random intercept" if project else "")
             + " — context. No correction across phases or metrics." + tail)
@@ -1322,18 +1350,28 @@ def _shuffles_text() -> str:
     return f"{permutation.SHUFFLES:,} (or, when fewer exist, all)"
 
 
-def indifference_table(rows, row_levels, mixed: bool = False):
+def indifference_table(rows, row_levels, mixed: bool = False,
+                       model: bool = False):
     """The single-treatment tests against indifference as a report table —
     shared by the experiment and Project reports so they read alike. With
     *mixed*, rows carry a pooled and a mixed-model p and no Significant
     column (Project) — like the Project's pairwise table, the row highlight
-    says it, and the width goes to the second p."""
+    says it, and the width goes to the second p. With *model* too (a Project
+    treating each experiment as a factor), a Model p comes first: the
+    headline."""
     p_columns = (["Pooled p", "Mixed p"] if mixed else ["p-value", "Significant"])
+    if mixed and model:
+        p_columns = ["Model p", *p_columns]
     caption = ("One treatment level, so no between-treatment comparison: each "
                "phase's PI is tested against 0 and Percentage against 0.5 "
                "(50%) — indifference between the counting regions — with a "
                "two-sided one-sample t-test; α = 0.05, no multiplicity "
                "correction across phases or metrics.")
+    if mixed and model:
+        caption += (" Model p, the headline: the mean of the experiments' "
+                    "means against the same value, each experiment a fixed "
+                    "effect (robust standard error); it decides the "
+                    "highlight.")
     if mixed:
         caption += (" Pooled p: all flies pooled across replicates. Mixed p: "
                     "linear mixed model (per-experiment random intercept) "

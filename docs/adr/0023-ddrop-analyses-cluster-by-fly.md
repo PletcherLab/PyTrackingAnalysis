@@ -85,3 +85,14 @@ metric (the lab has not chosen, and a composite's weights would be ours).
   `_Summary_PerTrial.csv` through it.
 - The Climbing Index's components are a choice made from the lab's published
   readouts. Change `COMPOSITE` in `ddrop_analysis.py` if the lab prefers others.
+
+## Amendment (2026-12): the replicate follows the Experiment factor
+
+In a Project, the Cox model and log-rank test are stratified by replicate,
+and the reached GEE adjusts for it, only while the Project treats each
+experiment as a factor (ADR-0005 amendment, 2026-12) and the replicate can be
+told apart from the treatment; otherwise the trials are pooled, and the
+output says why. The GEE reports the joint Wald test of the replicates'
+terms, whether the experiments differ; a stratified Cox model has none to
+give. The effects table, the Climbing Index and the structure pool the flies
+as before.

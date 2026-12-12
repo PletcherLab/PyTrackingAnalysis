@@ -26,7 +26,7 @@ The Hub has one full Project refresh button:
 - **Create report** appears when `<project>/<project>_report.pdf` does not exist.
 - **Update report** appears after the Project report exists.
 
-Both labels run the same sequence: unload any currently loaded replicate, analyze every configured replicate, create each per-replicate report, rebuild the Project Combined Analysis under `<project>/analysis/`, and write `<project>/<project>_report.pdf`. If any replicate fails, the Combined Analysis and Project report are not rebuilt.
+Both labels run the same sequence: unload any currently loaded replicate, analyze every configured replicate, create each per-replicate report, rebuild the Project Combined Analysis under `<project>/analysis/`, and write `<project>/<project>_report.pdf`. If any replicate fails, the Combined Analysis and Project report are not rebuilt. The Combined Analysis treats each experiment as a factor unless **Project design...** clears **Treat each experiment as a factor**: the headline tests have the experiment in their model, each measure is tested for a difference between the experiments, and the figures are corrected where they differ. See **Project YAML**.
 
 Use the other Project actions around that full refresh:
 

@@ -4429,6 +4429,11 @@ class ProjectInfoDialog(QDialog):
             "Optional notes — shown near the top of the Project Report.")
         self.notes_edit.setMaximumHeight(80)
         form.addRow("Notes:", self.notes_edit)
+        ## The Project's own analysis choice, outside the design: turning it
+        ## on or off re-runs only the Combined Analysis, never a replicate.
+        from labkit.ui.experiment_box import ExperimentFactorBox
+        self.experiment_box = ExperimentFactorBox(checked=True)
+        form.addRow("Combined Analysis:", self.experiment_box)
         outer.addLayout(form)
 
         # ---- shared design (the authority every replicate must match) ----
@@ -4528,6 +4533,7 @@ class ProjectInfoDialog(QDialog):
         ## The keys the widgets do not show belong to the design loaded for
         ## THIS directory; another directory's must not ride along.
         self._loaded_design = {}
+        self.experiment_box.setChecked(True)     # a new Project's default
         if self._initialize:
             ## Name follows the directory, always. The design is still worth
             ## inferring: an initialized directory usually already holds the
@@ -4550,6 +4556,14 @@ class ProjectInfoDialog(QDialog):
                 meta = {}
             self.name_edit.setText(str(meta.get("name") or ""))
             self.notes_edit.setPlainText(str(meta.get("notes") or ""))
+            from labkit.project import experiment as _xf
+            try:
+                factor = _xf.is_on(meta)
+            except ValueError:
+                ## Unreadable: shown ticked (the default), written as
+                ## true or false on save, so the Project loads again.
+                factor = True
+            self.experiment_box.setChecked(factor)
             self._load_design(dict(meta.get("design") or {})
                               or self._design_from_experiments(directory))
             self.setWindowTitle("Edit project")
@@ -4901,7 +4915,8 @@ class ProjectInfoDialog(QDialog):
                 if self._initialize
                 else self.name_edit.text().strip() or None,
                 self.notes_edit.toPlainText().strip(),
-                design=design)
+                design=design,
+                experiment_factor=self.experiment_box.isChecked())
         except Exception as err:  # noqa: BLE001
             QMessageBox.critical(self, self.windowTitle(),
                                  f"Could not write project.yaml:\n{err}")

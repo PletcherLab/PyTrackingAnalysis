@@ -11,6 +11,8 @@ A **Project** is a directory with a `project.yaml`. That file is the authority f
 - **Initialize existing directory...** - the directory exists (usually with replicate subdirectories already in it) but has no `project.yaml`. It keeps its own name, its subdirectories become the replicates, and the design shown in the dialog is inferred from the first subdirectory that already has a `tracking_config.yaml`. This is the path for a study you started before Projects existed.
 - **Project design...** - reopens the Project editor on the `project.yaml` of the Project that is currently loaded. Disabled until one is. If the file is missing, this button creates a default one and opens it.
 
+The editor's **Combined Analysis:** row holds the tick box **Treat each experiment as a factor**, ticked unless the Project turned it off. It is saved as `experiment_factor:` at the top of `project.yaml`, outside the shared design: changing it asks only for the Combined Analysis again (**Update report**), never for a replicate's analysis. See **Project YAML** for what it does.
+
 ## Validate YAMLs
 
 Full width on its own row, because it is a check rather than a fifth way in. It reads the open Project's `project.yaml` **and** every replicate's `tracking_config.yaml` in one pass - parse errors and semantic problems alike (unknown rig, missing calibration, design mismatch) - and reports each file separately in the log with a count at the end. With a standalone experiment loaded instead, it checks that one config.

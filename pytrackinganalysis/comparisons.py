@@ -380,12 +380,18 @@ def _sides(comparison: Comparison, pairs, design: Design, metric: str,
 
 
 def compare(data: pd.DataFrame, comparison: Comparison, metric: str,
-            phase: str, design: Design) -> tuple[list[dict], list[str]]:
+            phase: str, design: Design,
+            block: bool = True) -> tuple[list[dict], list[str]]:
     """The rows of one comparison: every pair with its permutation p, the
     parametric p of the same replicate-adjusted Welch t, and — with two or
     more replicates — the mixed-model p. *data* holds Treatment / Value
     [/ Experiment] rows with values (NaN already dropped). Returns
-    ``(rows, notes)``; a note names any pair that could not be estimated."""
+    ``(rows, notes)``; a note names any pair that could not be estimated.
+
+    Without *block* the replicates are no strata: labels are shuffled among
+    every fly and the statistic is the pooled Welch t, as for a Project whose
+    Experiment factor is off or cannot be estimated. The mixed model, which
+    treats the replicate as a random effect, runs beside it either way."""
     sub = data[data["Treatment"].isin(comparison.groups)]
     counts = sub["Treatment"].value_counts()
     keep = [i for i, t in enumerate(comparison.groups) if counts.get(t, 0) >= 2]
@@ -399,7 +405,8 @@ def compare(data: pd.DataFrame, comparison: Comparison, metric: str,
     code = {t: i for i, t in enumerate(groups)}
     codes = sub["Treatment"].map(code).to_numpy()
     values = sub["Value"].to_numpy(dtype=float)
-    strata = sub["Experiment"].to_numpy() if "Experiment" in sub.columns else None
+    replicates = sub["Experiment"].to_numpy() if "Experiment" in sub.columns else None
+    strata = replicates if block else None
     pairs = list(itertools.combinations(range(len(groups)), 2))
     sides, texts = _sides(comp, pairs, design, metric, phase)
 
@@ -413,7 +420,7 @@ def compare(data: pd.DataFrame, comparison: Comparison, metric: str,
              "separated from the replicates' and is not tested."
              for c, (i, j) in enumerate(pairs) if not perm["estimable"][c]]
     mixed_p = [None] * len(pairs)
-    if strata is not None and len(set(strata)) > 1 and live:
+    if replicates is not None and len(set(replicates)) > 1 and live:
         ## Holm over the same family as the other columns: estimable pairs.
         raw = [mixed_p_value(sub, groups[pairs[c][0]], groups[pairs[c][1]],
                              sides[c]) for c in live]
@@ -457,10 +464,13 @@ def compare(data: pd.DataFrame, comparison: Comparison, metric: str,
 
 
 def against_indifference(data: pd.DataFrame, treatment: str, metric: str,
-                         phase: str, design: Design) -> dict | None:
+                         phase: str, design: Design,
+                         block: bool = True) -> dict | None:
     """The single-treatment row: Sign-Flip Test beside the one-sample t-test
     (and, with two or more replicates, the mixed model), one-sided under a
-    Directional Hypothesis against indifference."""
+    Directional Hypothesis against indifference. With two or more
+    replicates and *block*, the flipped statistic is the replicate-adjusted
+    t (the mean of the replicates' means); the t-test beside it pools."""
     null = indifference.null_for(metric)
     if null is None:
         return None
@@ -476,7 +486,17 @@ def against_indifference(data: pd.DataFrame, treatment: str, metric: str,
             if s is not None:
                 side, text = s, h.text
                 break
-    flip = permutation.sign_flip_test(np.sort(vals) - null, side=side)
+    replicates = (data["Experiment"].astype(str).to_numpy()
+                  if "Experiment" in data.columns else None)
+    blocked = block and replicates is not None and len(set(replicates)) > 1
+    if blocked:
+        ## Canonical order, as the shuffles of a comparison are: the same
+        ## flies always give the same p, whichever consumer built the frame.
+        order = np.lexsort((vals, replicates))
+        flip = permutation.sign_flip_test(vals[order] - null, side=side,
+                                          strata=replicates[order])
+    else:
+        flip = permutation.sign_flip_test(np.sort(vals) - null, side=side)
     if flip is None:
         return None
     t_p = base["p"]
@@ -496,7 +516,7 @@ def against_indifference(data: pd.DataFrame, treatment: str, metric: str,
         "p_perm": flip["p"], "p": t_p, "p_mixed": p_mixed,
         "significant": bool(flip["p"] < ALPHA),
         "exact": flip["exact"], "relabellings": flip["relabellings"],
-        "p_floor": flip["p_floor"],
+        "p_floor": flip["p_floor"], "replicate_adjusted": blocked,
     }
 
 
@@ -543,20 +563,24 @@ def _fingerprint(tidy: pd.DataFrame, metric: str, design: Design) -> tuple:
             tuple(design.hypotheses), design.primary_phase)
 
 
-def phase_results(tidy: pd.DataFrame, metric: str, design: Design) -> dict:
+def phase_results(tidy: pd.DataFrame, metric: str, design: Design,
+                  pooled=frozenset()) -> dict:
     """Every comparison of *metric* in every Phase of *tidy* — cached by
-    content (see :func:`_phase_results`)."""
+    content (see :func:`_phase_results`). In the phases named in *pooled*
+    the replicates are no strata (:func:`compare`)."""
     if tidy is None or not len(tidy):
         return {"comparisons": [], "indifference": [], "notes": []}
-    key = _fingerprint(tidy, metric, design)
+    pooled = frozenset(map(str, pooled or ()))
+    key = _fingerprint(tidy, metric, design) + (tuple(sorted(pooled)),)
     if key not in _CACHE:
         if len(_CACHE) >= _CACHE_LIMIT:
             _CACHE.pop(next(iter(_CACHE)))
-        _CACHE[key] = _phase_results(tidy, metric, design)
+        _CACHE[key] = _phase_results(tidy, metric, design, pooled)
     return _CACHE[key]
 
 
-def _phase_results(tidy: pd.DataFrame, metric: str, design: Design) -> dict:
+def _phase_results(tidy: pd.DataFrame, metric: str, design: Design,
+                   pooled=frozenset()) -> dict:
     """Every comparison of *metric* in every Phase of *tidy* (columns
     Treatment, Phase, Value, optional Experiment; Value may hold NaN).
 
@@ -591,7 +615,7 @@ def _phase_results(tidy: pd.DataFrame, metric: str, design: Design) -> dict:
                            "no indifference value, so there is nothing to test.")
                 continue
             row = against_indifference(data, treatments[0], metric, str(phase),
-                                       design)
+                                       design, block=str(phase) not in pooled)
             if row is not None:
                 out["indifference"].append(row)
             else:
@@ -603,7 +627,8 @@ def _phase_results(tidy: pd.DataFrame, metric: str, design: Design) -> dict:
         for note in notes:
             _note(out, note)
         for comparison in comparisons:
-            rows, pair_notes = compare(data, comparison, metric, str(phase), design)
+            rows, pair_notes = compare(data, comparison, metric, str(phase), design,
+                                       block=str(phase) not in pooled)
             for note in pair_notes:
                 _note(out, note)
             if not rows and not pair_notes:
@@ -761,9 +786,11 @@ def experiment_results(experiment, metrics, cutoffs=None) -> dict:
 
 
 def headline_for(tidy: pd.DataFrame, metric: str, experiment_type,
-                 global_cfg: dict | None) -> dict | None:
+                 global_cfg: dict | None, pooled=frozenset()) -> dict | None:
     """The headline results of *metric* for a type that runs the Permutation
-    Test, else None. The Primary Phase is read off *tidy*'s own phases."""
+    Test, else None. The Primary Phase is read off *tidy*'s own phases. In
+    the phases named in *pooled* the replicates are no strata: a Project
+    whose Experiment factor is off, or cannot be estimated there."""
     if not getattr(experiment_type, "permutation_stats", False):
         return None
     if tidy is None or "Phase" not in tidy.columns:
@@ -771,24 +798,31 @@ def headline_for(tidy: pd.DataFrame, metric: str, experiment_type,
     labels = (list(tidy["Phase"].cat.categories)
               if isinstance(tidy["Phase"].dtype, pd.CategoricalDtype)
               else list(dict.fromkeys(tidy["Phase"])))
-    return phase_results(tidy, metric, Design.from_global(global_cfg, labels))
+    return phase_results(tidy, metric, Design.from_global(global_cfg, labels),
+                         pooled)
 
 
 # ---------------------------------------------------------------------------
 # Reader-facing text shared by Stats.txt and the report captions
 # ---------------------------------------------------------------------------
 
-def method_lines(design: Design, project: bool = False) -> list[str]:
-    """How the headline p was computed — printed once, above the numbers."""
+def method_lines(design: Design, project: bool = False,
+                 blocked: bool = True) -> list[str]:
+    """How the headline p was computed — printed once, above the numbers.
+    *blocked* False: a Project whose Experiment factor is off, so the
+    replicates are no strata."""
     import textwrap
 
-    shuffle = ("labels shuffled within each replicate and stratum" if project
+    blocked = blocked and project
+    shuffle = ("labels shuffled within each replicate and stratum" if blocked
+               else "labels shuffled among every replicate's flies, within "
+                    "each stratum" if project
                else "labels shuffled within each stratum")
     statistic = (
         "the replicate-adjusted Welch t of each pair (its contrast in Value ~ "
         "replicate + treatment, replicate a fixed effect, over a "
         "heteroscedasticity-robust HC2 standard error; signed, so a one-sided "
-        "test stays one-sided)" if project else "the Welch t of each pair")
+        "test stays one-sided)" if blocked else "the Welch t of each pair")
     paragraphs = [
         f"Headline test: Permutation Test — {statistic}, located among "
         f"{permutation.SHUFFLES:,} relabellings of the flies ({shuffle}; "
@@ -800,12 +834,24 @@ def method_lines(design: Design, project: bool = False) -> list[str]:
         ("Beside it: model p, the same replicate-adjusted Welch t on a t "
          "distribution (Satterthwaite df), and a linear mixed model "
          "(replicate random intercept); both Holm-adjusted for three or more "
-         "levels. With a single replicate the model p is Welch's t-test."
+         "levels. With a single replicate the model p is Welch's t-test. "
+         "Where the experiment cannot be told apart from the treatment, the "
+         "replicates are no strata there and the statistic is the pooled "
+         "Welch t (see The experiments, below)."
+         if blocked else
+         "The Experiment factor is off: every replicate's flies are pooled. "
+         "Beside it: model p, Welch's t-test on the pooled flies, and a "
+         "linear mixed model (replicate random intercept); both "
+         "Holm-adjusted for three or more levels."
          if project else
          "Beside it: Welch's t-test (Holm-adjusted for three or more levels)."),
         "One treatment level: Sign-Flip Test of PI against 0 and Percentage "
         "against 0.5 (assumes values symmetric about the null under no "
-        "preference), beside the one-sample t-test.",
+        "preference)"
+        + (" of the replicate-adjusted t, the mean of the replicates' means "
+           "over its robust standard error" if blocked else "")
+        + ", beside the one-sample t-test"
+        + (" of the pooled flies." if blocked else "."),
         "Significance is read from the permutation p alone (alpha = 0.05); "
         "the other p-values are context. Two-sided unless a Directional "
         "Hypothesis below predicts the direction. No correction across "

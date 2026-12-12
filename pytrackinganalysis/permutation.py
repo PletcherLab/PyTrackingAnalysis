@@ -320,22 +320,37 @@ def permutation_test(values, groups, strata=None, pairs=None, sides=None,
 # ---------------------------------------------------------------------------
 
 def sign_flip_test(deviations, side: int = 0, shuffles: int = SHUFFLES,
-                   seed: int = SEED) -> dict | None:
+                   seed: int = SEED, strata=None) -> dict | None:
     """One-sample t of *deviations* (value − null) located among sign flips.
 
     Assumes only that, under no preference, values are symmetric about the
     null. Returns ``{t, p, exact, relabellings, p_floor}``, or None with
     fewer than two values or no spread (the t-test beside it is undefined
     there too, and a flip test would report a fake certainty).
+
+    With *strata* (one code per deviation, two or more of them: a Project's
+    replicates, its Experiment factor) the statistic is the replicate-
+    adjusted t: the mean of the strata's means over its HC2 standard error,
+    each stratum's variance of the mean s²/n (a stratum of one value adds
+    none), as in Value ~ replicate with the replicates sum-coded. With one
+    stratum it is the one-sample t exactly.
     """
     d = np.asarray(deviations, dtype=float)
-    d = d[~np.isnan(d)]
+    keep = ~np.isnan(d)
+    d = d[keep]
     n = len(d)
     if n < 2 or np.ptp(d) == 0:
         return None
     ssq = float(np.sum(d * d))
+    codes = None
+    if strata is not None:
+        codes = np.unique(np.asarray(strata)[keep], return_inverse=True)[1]
+        if codes.max() < 1:
+            codes = None
 
     def t_of(signs):
+        if codes is not None:
+            return _blocked_t(signs, d, codes)
         mean = (signs @ d) / n
         var = np.maximum(ssq - n * mean * mean, 0.0) / (n - 1)
         se = np.sqrt(var / n)
@@ -363,6 +378,26 @@ def sign_flip_test(deviations, side: int = 0, shuffles: int = SHUFFLES,
         done += size
     return {"t": t_obs, "p": (hits + 1) / (shuffles + 1), "exact": False,
             "relabellings": shuffles, "p_floor": 1.0 / (shuffles + 1)}
+
+
+def _blocked_t(signs, d, codes):
+    """Per row of *signs*: the mean of the strata's means of ``signs * d``
+    over its HC2 standard error (see :func:`sign_flip_test`)."""
+    k = int(codes.max()) + 1
+    onehot = np.eye(k)[codes]                                  # n x k
+    counts = onehot.sum(axis=0)
+    means = ((signs * d) @ onehot) / counts                    # rows x k
+    ssq = (d * d) @ onehot                                     # k (signs square away)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        var = np.where(counts > 1,
+                       np.maximum(ssq - counts * means ** 2, 0.0)
+                       / np.maximum(counts - 1, 1) / counts, 0.0)
+    mean = means.mean(axis=1)
+    se = np.sqrt(var.sum(axis=1)) / k
+    with np.errstate(divide="ignore", invalid="ignore"):
+        t = np.where(se > 0, mean / np.where(se > 0, se, 1.0),
+                     np.sign(mean) * np.inf)
+    return np.where((se == 0) & (mean == 0), 0.0, t)
 
 
 # ---------------------------------------------------------------------------

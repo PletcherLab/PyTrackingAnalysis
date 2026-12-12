@@ -115,3 +115,48 @@ combined publication figures, and no report above the single recording.
   shape) so batch structure can be shown without re-plotting.
 - Renaming "project directory" → "Experiment directory" leaves stale wording
   in older notes/history; CONTEXT.md is the authority.
+
+## Amendment (2026-12): the Experiment as a factor
+
+**Context.** Scott asked every Lab App that pools experiments to consider
+the experiment "as a fixed effect" in a Project, as an analysis of variance
+does with blocks, and to correct for it before pooling and plotting when the
+experiments differ (the Lab Hub's `docs/PROJECT_REPLICATES_PLAN.md`, okayed
+2026-12-11). The shared parts are pyLabKit's `labkit.project.experiment`.
+
+**Decision.** One option for each Project, `experiment_factor:` at the top
+of `project.yaml`, **on by default**, set in Project design… ("Treat each
+experiment as a factor"). It is never under `design:` and never enforced on
+the replicates: turning it on or off re-runs only the Combined Analysis. A
+value that is neither true nor false stops the Project loading. With it on
+and two or more replicates (`experiment_factor.py`):
+
+- **The headline has the experiment in its model.** For every type but
+  Valence the headline becomes the **Model p**: each pair's contrast in
+  `Value ~ experiment + treatment` over an HC2 standard error, on a t
+  distribution with Satterthwaite df, Holm-adjusted for three or more
+  treatments — the statistic ADR-0017's amendment gave the Valence Project's
+  model p. It decides significance. The pooled Welch/Tukey p and the mixed
+  model above stay beside it, so the "pooled tests plus a mixed-model
+  companion" of this ADR become the context, not the headline. A single
+  treatment's Model p is the mean of the experiments' means against the
+  null. Valence: ADR-0017's amendment below.
+- **Each measure (one metric in one phase) is tested** for a difference
+  between the experiments: the joint F of the experiment terms in
+  `Value ~ treatment + experiment`. The treatment-by-experiment interaction
+  is tested and only ever reported as a warning; no headline model has it.
+- **Corrected figures.** Where the experiments differ (p < 0.05) the
+  publication figures (Plot Editor, `render_figures`, Project Report) move
+  each value to the average experiment, by the experiment's estimated effect
+  less the average one; captions say "Corrected for the experiment" or
+  "Pooled as measured", with the p. Brackets show the headline p of the
+  values as measured. `<project>_Experiment_Factor.csv` holds each measure's
+  verdict, and `<project>_Summary_Facet_corrected.csv` (`_Summary_corrected.csv`
+  without phases) the corrected values; the tables as measured are unchanged.
+- **When the experiment cannot be told apart from the treatment**
+  (`why_not`), that measure is analysed without it, and the output says why.
+
+With it off, a Project pools every replicate's flies, as before. A Project of
+one replicate is not changed. pyTrack has no Project plot without a model
+behind it, so the plan's per-experiment lines (its decision 9) have no place
+here.

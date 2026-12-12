@@ -208,7 +208,19 @@ class PlotEditorWindow(QMainWindow):
         preview_scroll = QScrollArea()
         preview_scroll.setWidget(self.preview)
         preview_scroll.setWidgetResizable(True)
-        split.addWidget(preview_scroll)
+        ## A Project's figure says what it pooled: corrected for the
+        ## experiment, or as measured, with the p (experiment_factor.py).
+        ## The same sentence captions it in the Project Report.
+        self.experiment_caption = QLabel("")
+        self.experiment_caption.setObjectName("ExperimentCaption")
+        self.experiment_caption.setWordWrap(True)
+        self.experiment_caption.setVisible(False)
+        preview_pane = QWidget()
+        preview_lay = QVBoxLayout(preview_pane)
+        preview_lay.setContentsMargins(0, 0, 0, 0)
+        preview_lay.addWidget(preview_scroll, 1)
+        preview_lay.addWidget(self.experiment_caption)
+        split.addWidget(preview_pane)
         split.setStretchFactor(0, 0)
         split.setStretchFactor(1, 1)
         split.setSizes([430, 950])
@@ -576,7 +588,8 @@ class PlotEditorWindow(QMainWindow):
                         [label_of[w] for w in windows],
                         lambda v: label_of[self._project.parse_window(v)],
                         self._project.experiment_type,
-                        self._project._design_global())
+                        self._project._design_global(),
+                        experiment_factor=self._project.experiment_factor)
             else:
                 self._data_cache[self._plot_id] = pf.faceted_data(
                     self._experiment, metric)
@@ -848,6 +861,9 @@ class PlotEditorWindow(QMainWindow):
         if data is None:
             return
         spec, style = self._current_spec(), self._current_style()
+        caption = pf.experiment_caption(data, spec)
+        self.experiment_caption.setText(caption)
+        self.experiment_caption.setVisible(bool(caption))
         start = time.monotonic()
         try:
             g = pf.build_ggplot(data, spec, style)

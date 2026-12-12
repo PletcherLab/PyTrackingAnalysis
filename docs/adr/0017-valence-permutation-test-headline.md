@@ -149,3 +149,24 @@ instead of the pooled comparison that confounded it with the replicates.
 **Also in this amendment.** A prediction's comparison sign may have spaces
 around it, so names that hold `>` themselves stay whole:
 `Nanchung>Chrimson > WCS>Chrimson`.
+
+## Amendment (2026-12): the Permutation Test follows the Experiment factor
+
+A Project's `experiment_factor:` (ADR-0005 amendment, 2026-12) is on by
+default, and then nothing above changes: labels move within replicates and
+the statistic adjusts for replicate. Three things are new:
+
+- **Off**, labels are shuffled among every replicate's flies and the
+  statistic is the pooled Welch t; the mixed model stays beside it.
+- **A pair the replicates cannot separate.** Where each replicate holds
+  treatments no other holds (`why_not`), that phase is analysed without the
+  replicate and the output says why, as the Lab Hub's plan decides for every
+  app (its decision 10). This replaces "reported as not testable" above for
+  that case; a comparison whose own groups no replicate holds together, in a
+  design that is otherwise connected (a Factor Comparison within one
+  stratum), is still not tested.
+- **One treatment.** The Sign-Flip Test flips the replicate-adjusted t (the
+  mean of the replicates' means over its HC2 standard error), which is the
+  one-sample t with one replicate. The t-test beside it pools.
+
+The experiment test, its warning and the corrected figures are ADR-0005's.

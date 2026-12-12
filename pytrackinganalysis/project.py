@@ -9,6 +9,12 @@ pooled + mixed-model statistics), the project-level publication figures
 (``plot_specs.yaml`` / ``figures/``), and the Project Report
 (``<project>/<name>_report.pdf``), with an opt-in AI narrative through the
 same ``ai/`` stack the per-experiment report uses.
+
+``experiment_factor:`` at the top of ``project.yaml`` (on unless it says
+``false``) treats each replicate as a factor in every pooled statistic and
+corrects the figures when the replicates differ (:mod:`.experiment_factor`).
+It is an analysis choice for the Project's pooled analysis, never part of
+the design its replicates must match.
 """
 
 from __future__ import annotations
@@ -20,6 +26,7 @@ import pandas as pd
 import yaml
 
 from labkit.io_utils import atomic_write_text
+from labkit.project import experiment as xf
 
 from . import experiment_types, removals, windowing
 from .comparisons import canonical_hypotheses
@@ -248,12 +255,16 @@ def tracking_regions_in_data(path) -> list[str]:
 
 
 def create_project_file(project_dir, name: str | None = None,
-                        notes: str = "", design: dict | None = None) -> str:
+                        notes: str = "", design: dict | None = None,
+                        experiment_factor: bool | None = None) -> str:
     """Write (or update) ``project.yaml`` — upgrading e.g. an old batch
     parent. An existing file's unknown keys are preserved; notes are
     (re)written, ``name`` is written only when it differs from the directory's
     own name, and *design* (when given) replaces the ``design:`` section —
     the authoritative shared parameters every replicate must match.
+    *experiment_factor* (when given) is written at the top level as
+    ``experiment_factor:``; absent, the Project treats each experiment as a
+    factor.
 
     A file with no ``scripts:`` key at all is seeded with the default Project
     Script (ADR-0009 amendment) so every Project ships a visible, editable
@@ -282,6 +293,8 @@ def create_project_file(project_dir, name: str | None = None,
         payload["notes"] = notes
     elif "notes" in payload and not notes:
         payload.pop("notes")
+    if experiment_factor is not None:
+        payload[xf.OPTION] = bool(experiment_factor)
     if design is not None:
         payload["design"] = design
     if "scripts" not in payload:
@@ -481,6 +494,17 @@ class Project:
         self.name = str(meta.get("name") or os.path.basename(
             self.project_directory))
         self.notes = str(meta.get("notes") or "")
+        #: Treat each experiment as a factor in the pooled analysis
+        #: (:mod:`.experiment_factor`): ``experiment_factor:`` at the top of
+        #: project.yaml, on unless it says false. Never part of the design,
+        #: so turning it on or off asks only for the Combined Analysis again.
+        try:
+            self.experiment_factor: bool = xf.is_on(meta)
+        except ValueError as err:
+            raise ValueError(
+                f"Project '{self.name}': {err} in {PROJECT_FILENAME}. Write "
+                f"true or false there, or tick or clear '{xf.LABEL}' in "
+                "Project design…") from None
         #: The authoritative shared design (ADR-0005 amendment): keys under
         #: ``design.global`` are enforced on every replicate's resolved
         #: config; ``design.counting_regions`` fixes the counting-region
@@ -754,6 +778,10 @@ class Project:
             resolver = self._RESOLVERS.get(key)
             if key == "tested_measures":
                 continue                    # _tested_problems, below
+            if key == xf.OPTION:
+                ## The Project's own analysis choice, never a replicate's
+                ## setting: turning it on or off re-runs only the pooling.
+                continue
             if key == "experiment_type":
                 actual = t.name
                 expected_cmp = expected_type.name
@@ -1202,10 +1230,41 @@ class Project:
             path = os.path.join(self.analysis_path, f"{self.name}{suffix}")
             table.to_csv(path, index=False, na_rep="NA")
             written.append(path)
+        written += self._write_experiment_tables(summary, facet)
         ## The AI narrative is a derivative of one Combined Analysis; a stale
         ## one must not sit beside fresh numbers (mirrors run_analysis).
         self.delete_ai_summary()
         return {"written": written, "missing": missing}
+
+    #: The table of each measure's verdict on the experiments, beside the
+    #: Combined Analysis when the Experiment factor is on.
+    EXPERIMENT_TABLE_SUFFIX = "_Experiment_Factor.csv"
+
+    def _write_experiment_tables(self, summary, facet) -> list[str]:
+        """Write the verdict table and the corrected tables, and remove any
+        an earlier build left that this one does not write — a corrected
+        table beside numbers that are no longer corrected would mislead."""
+        from . import experiment_factor as xfac
+        assessments = self.experiment_assessments(summary, facet)
+        tables: dict = {}
+        if assessments:
+            tables[f"{self.name}{self.EXPERIMENT_TABLE_SUFFIX}"] = \
+                xfac.verdict_table(assessments)
+            tables.update(self.corrected_tables(summary, facet, assessments))
+        written = []
+        for name, table in tables.items():
+            path = os.path.join(self.analysis_path, name)
+            table.to_csv(path, index=False, na_rep="NA")
+            written.append(path)
+        for name in (f"{self.name}{self.EXPERIMENT_TABLE_SUFFIX}",
+                     xf.corrected_name(f"{self.name}_Summary.csv"),
+                     xf.corrected_name(f"{self.name}_Summary_Facet.csv")):
+            if name not in tables:
+                try:
+                    os.remove(os.path.join(self.analysis_path, name))
+                except FileNotFoundError:
+                    pass
+        return written
 
     # ------------------------------------------------------------------
     # Phases / windows shared across replicates
@@ -1357,11 +1416,112 @@ class Project:
             tidy = self.metric_by_phase(summary, facet, metric)
             if tidy is None:
                 continue
-            res = comparisons.headline_for(tidy, metric, self.experiment_type,
-                                           self._design_global())
+            res = comparisons.headline_for(
+                tidy, metric, self.experiment_type, self._design_global(),
+                pooled=self._pooled_phases(tidy, metric))
             if res is not None:
                 out[metric] = res
         return out
+
+    # ------------------------------------------------------------------
+    # The Experiment factor (experiment_factor.py)
+    # ------------------------------------------------------------------
+
+    def metric_assessments(self, tidy: pd.DataFrame | None, metric: str) -> dict:
+        """``{phase: Assessment}`` of *metric* on its tidy frame
+        (:meth:`metric_by_phase`): whether the experiments differ, and the
+        correction. Empty for a Project of one experiment."""
+        from . import experiment_factor as xfac
+        if tidy is None:
+            return {}
+        return xfac.assess_tidy(tidy, metric, self.experiment_factor)
+
+    def _pooled_phases(self, tidy, metric) -> frozenset:
+        """The phases of *metric* whose statistics leave the replicates out
+        of the model: every phase with the option off, and any where the
+        experiment cannot be told apart from the treatment."""
+        from . import experiment_factor as xfac
+        return xfac.pooled_phases(self.metric_assessments(tidy, metric))
+
+    def experiment_assessments(self, summary: pd.DataFrame | None,
+                               facet: pd.DataFrame | None) -> list:
+        """Every tested metric's :class:`~.experiment_factor.Assessment`, one
+        per phase, in the order the statistics list them. Empty when the
+        option is off or the Project pools fewer than two experiments: the
+        Combined Analysis then reads as it did before the option existed."""
+        if not self.experiment_factor:
+            return []
+        columns = list(summary.columns) if summary is not None else []
+        if facet is not None:
+            columns += [c for c in facet.columns if c not in columns]
+        out = []
+        for metric in self._metrics(columns):
+            tidy = self.metric_by_phase(summary, facet, metric)
+            out += list(self.metric_assessments(tidy, metric).values())
+        return out
+
+    def _assessment(self, summary, facet, metric, phase):
+        """The Assessment of *metric* in *phase*, or None (option off, or one
+        experiment)."""
+        if not self.experiment_factor:
+            return None
+        return self.metric_assessments(
+            self.metric_by_phase(summary, facet, metric), metric).get(str(phase))
+
+    def corrected_tables(self, summary: pd.DataFrame | None,
+                         facet: pd.DataFrame | None, assessments=None) -> dict:
+        """``{file name: frame}`` of the corrected tables: the table the
+        statistics and figures are computed on (``_Summary_Facet.csv`` with
+        phases, else ``_Summary.csv``), with each measure whose experiments
+        differ moved to the average experiment. Empty when none differ."""
+        from . import experiment_factor as xfac
+        if assessments is None:
+            assessments = self.experiment_assessments(summary, facet)
+        if not any(a.correction is not None for a in assessments):
+            return {}
+        name = self._corrected_table_name(facet)
+        if facet is not None and "FacetRange" in facet.columns:
+            _windows, label_of = self.window_labels(facet)
+            phase = facet["FacetRange"].map(lambda v: label_of[self.parse_window(v)])
+            return {name: xfac.correct_frame(facet, assessments, phase)}
+        phase = pd.Series(xfac.WHOLE, index=summary.index)
+        return {name: xfac.correct_frame(summary, assessments, phase)}
+
+    def _corrected_table_name(self, facet) -> str:
+        """The corrected table's file name: of the table the statistics and
+        figures read, the phases' one when there are phases."""
+        phased = facet is not None and "FacetRange" in facet.columns
+        return xf.corrected_name(
+            f"{self.name}_Summary_Facet.csv" if phased else f"{self.name}_Summary.csv")
+
+    def experiment_lines(self, summary, facet, assessments=None) -> list[str]:
+        """The Stats.txt section on the experiments: each measure's test,
+        and the warnings. Empty when the option is off or the Project pools
+        one experiment."""
+        import textwrap
+        if assessments is None:
+            assessments = self.experiment_assessments(summary, facet)
+        if not assessments:
+            return []
+        corrected = any(a.correction is not None for a in assessments)
+        lines = ["", "The experiments (experiment_factor: on)", "-" * 40]
+        lines += textwrap.wrap(
+            "Each measure's experiment p is the joint F test of the experiment "
+            "terms in Value ~ treatment + experiment (the experiment's ANOVA "
+            "row). Below 0.05 the experiments differ, and the figures move "
+            "each value to the average experiment before pooling (the "
+            "experiment's estimated effect, less the average one, taken "
+            "away). Whether the treatment's effect differs between "
+            "experiments is tested too, and only ever reported as a warning: "
+            "the models keep no treatment-by-experiment term.", 72)
+        if corrected:
+            lines += textwrap.wrap(
+                f"The corrected values are in {self._corrected_table_name(facet)}; "
+                "the tables as measured are unchanged.", 72)
+        lines.append("")
+        for a in assessments:
+            lines += a.verdict.sentences()
+        return lines
 
     def _headline_stats_lines(self, summary, facet) -> list[str]:
         """Stats.txt body for a type that runs the Permutation Test."""
@@ -1371,7 +1531,8 @@ class Project:
                   if facet is not None and "FacetRange" in facet.columns
                   else ["Whole recording"])
         design = comparisons.Design.from_global(self._design_global(), labels)
-        lines = comparisons.method_lines(design, project=True)
+        lines = comparisons.method_lines(design, project=True,
+                                         blocked=self.experiment_factor)
         lines += ["=" * 72, ""]
         for warning in self.warnings:
             lines.append(f"Note: {warning}")
@@ -1437,54 +1598,56 @@ class Project:
             lines.append("No comparison could be run: no metric had two groups "
                          "of at least two flies, or one treatment with a value "
                          "to test against indifference.")
+        lines += self.experiment_lines(summary, facet)
         return lines
 
     def comparison_rows(self, summary: pd.DataFrame,
                         facet: pd.DataFrame | None) -> list[dict]:
         """One row per metric × phase × treatment pair: pooled Welch/Tukey p
-        beside the mixed-model (experiment random intercept) p."""
-        import itertools
+        beside the mixed-model (experiment random intercept) p.
 
-        import numpy as np
-        from scipy import stats as sstats
+        With the Experiment factor on and two or more experiments, the
+        headline is ``p_model``: each pair's contrast in Value ~ experiment +
+        treatment (the experiment a fixed effect), robust standard error,
+        Holm-adjusted for three or more treatments; it decides
+        ``significant``. Where the experiment cannot be told apart from the
+        treatment, ``p_model`` is None and the pooled p decides, as it does
+        with the option off. ``headline`` names which."""
+        from . import experiment_factor as xfac
 
         n_experiments = summary["Experiment"].nunique() \
             if "Experiment" in summary.columns else 1
         rows: list[dict] = []
         for metric, label, data, _levels in self._metric_frames(summary, facet):
-            groups = {t: g["Value"].values
-                      for t, g in data.groupby("Treatment", sort=False)
-                      if len(g) >= 2}
+            groups = xfac.test_groups(data)
             if len(groups) < 2:
                 continue
             try:
-                if len(groups) == 2:
-                    (na, va), (nb, vb) = groups.items()
-                    _s, p = sstats.ttest_ind(va, vb, equal_var=False)
-                    pairs = [(na, nb, float(np.mean(vb) - np.mean(va)),
-                              float(p))]
-                else:
-                    from statsmodels.stats.multicomp import pairwise_tukeyhsd
-                    endog = np.concatenate(list(groups.values()))
-                    glabels = np.concatenate(
-                        [[t] * len(v) for t, v in groups.items()])
-                    res = pairwise_tukeyhsd(endog=endog, groups=glabels,
-                                            alpha=0.05)
-                    pairs = [(str(a), str(b), float(d), float(p))
-                             for (a, b), d, p in zip(
-                                 itertools.combinations(res.groupsunique, 2),
-                                 res.meandiffs, res.pvalues)]
+                pairs = xfac.pooled_pairs(groups)
             except Exception:  # noqa: BLE001
                 continue
+            assessment = self._assessment(summary, facet, metric, label)
+            blocked = assessment is not None and assessment.blocked
+            model = {}
+            if blocked:
+                sub = data[data["Treatment"].isin(list(groups))]
+                try:
+                    model = xfac.model_pairs(sub, list(groups))
+                except Exception:  # noqa: BLE001 — reported as "—"
+                    model = {}
             for a, b, diff, p_pooled in pairs:
                 p_mixed = self._mixed_p(data, a, b) \
                     if n_experiments > 1 else None
+                p_model = model.get((a, b)) if blocked else None
+                headline = p_model if blocked else p_pooled
                 rows.append({
                     "metric": metric, "phase": label,
                     "a": a, "n_a": len(groups[a]),
                     "b": b, "n_b": len(groups[b]),
                     "diff": diff, "p_pooled": p_pooled,
-                    "significant": bool(p_pooled < 0.05),
+                    "p_model": p_model,
+                    "headline": "model" if blocked else "pooled",
+                    "significant": bool(headline is not None and headline < 0.05),
                     "p_mixed": p_mixed,
                 })
         return rows
@@ -1494,6 +1657,7 @@ class Project:
         """With a single treatment level: one row per metric × phase testing
         PI against 0 and Percentage against 0.5 — pooled one-sample t-test
         beside the mixed-model (experiment random intercept) p."""
+        from . import experiment_factor as xfac
         from . import indifference
 
         n_experiments = summary["Experiment"].nunique() \
@@ -1505,10 +1669,18 @@ class Project:
             result = indifference.one_sample(data["Value"], metric)
             if result is None:
                 continue
+            ## With the Experiment factor on, the headline is the average
+            ## experiment's mean against the null (experiment a fixed effect).
+            assessment = self._assessment(summary, facet, metric, label)
+            blocked = assessment is not None and assessment.blocked
+            p_model = xfac.model_vs_null(data, result["null"]) if blocked else None
+            headline = p_model if blocked else result["p"]
             rows.append({
                 "metric": metric, "phase": label,
                 "treatment": str(data["Treatment"].iloc[0]), **result,
-                "significant": bool(result["p"] < 0.05),
+                "p_model": p_model,
+                "headline": "model" if blocked else "pooled",
+                "significant": bool(headline is not None and headline < 0.05),
                 "p_mixed": (self._mixed_p_vs(data, result["null"])
                             if n_experiments > 1 else None),
             })
@@ -1543,7 +1715,26 @@ class Project:
         if self.experiment_type.permutation_stats:
             return "\n".join(head + self._headline_stats_lines(summary, facet)) + "\n"
         rows = self.comparison_rows(summary, facet)
-        lines = head + [
+        assessments = self.experiment_assessments(summary, facet)
+        modelled = bool(assessments)
+        if modelled:
+            import textwrap
+            method = [line for para in (
+                "Model p (the headline): each pair's contrast in Value ~ "
+                "experiment + treatment, the experiment a fixed effect with no "
+                "treatment-by-experiment term, over a heteroscedasticity-robust "
+                "HC2 standard error, on a t distribution (Satterthwaite df); "
+                "Holm-adjusted for three or more treatments. It alone decides "
+                "significance (alpha = 0.05). Where the experiment cannot be "
+                "told apart from the treatment it is '—' and the pooled p "
+                "decides (see The experiments, below).",
+                "Beside it: pooled p, Welch's t-test (two levels) / Tukey HSD "
+                "(more) on all flies pooled across replicates; mixed p, a "
+                "linear mixed model per pair (treatment fixed, experiment "
+                "random intercept).") for line in textwrap.wrap(para, 72)]
+            lines = head + method + [bar, ""]
+        else:
+            lines = head + [
                  "Pooled p: Welch's t-test (two levels) / Tukey HSD (more) on",
                  "all flies pooled across replicates — matches the plots.",
                  "Mixed p: linear mixed model per pair (treatment fixed,",
@@ -1555,33 +1746,46 @@ class Project:
             lines.append(f"Note: {warning}")
         if self.warnings:
             lines.append("")
+
+        def p_cell(value):
+            return f"{value:.4g}" if value is not None else "—"
+        model_head = f"{'model p':>10} " if modelled else ""
         header = (f"{'Metric':<20} {'Phase':<14} {'A':<18} {'B':<18} "
-                  f"{'diff':>8} {'pooled p':>10} {'mixed p':>10}")
+                  f"{'diff':>8} {model_head}{'pooled p':>10} {'mixed p':>10}")
         lines += [header, "-" * len(header)]
         for r in rows:
-            mixed = f"{r['p_mixed']:.4g}" if r["p_mixed"] is not None else "—"
+            mixed = p_cell(r["p_mixed"])
             a = f"{r['a']} (n={r['n_a']})"
             b = f"{r['b']} (n={r['n_b']})"
+            model = f"{p_cell(r['p_model']):>10} " if modelled else ""
             lines.append(
                 f"{r['metric']:<20} {r['phase']:<14} {a:<18} {b:<18} "
-                f"{r['diff']:>+8.3f} {r['p_pooled']:>10.4g} {mixed:>10}")
+                f"{r['diff']:>+8.3f} {model}{r['p_pooled']:>10.4g} {mixed:>10}")
 
         one_rows = self.indifference_rows(summary, facet)
         if one_rows:
-            lines += ["", "Tests against indifference (single treatment level)",
-                      f"Pooled p: {indifference.TEST_NAME} of PI against 0 and",
+            lines += ["", "Tests against indifference (single treatment level)"]
+            if modelled:
+                lines += ["Model p (the headline): the mean of the experiments'",
+                          "means against the same value (experiment a fixed",
+                          "effect, HC2 standard error, Satterthwaite df)."]
+            lines += [f"Pooled p: {indifference.TEST_NAME} of PI against 0 and",
                       "Percentage against 0.5 (50%). Mixed p: intercept-only",
                       "mixed model (experiment random intercept) against the",
                       "same value.", ""]
             header = (f"{'Metric':<20} {'Phase':<14} {'Treatment':<18} "
-                      f"{'mean':>8} {'null':>6} {'pooled p':>10} {'mixed p':>10}")
+                      f"{'mean':>8} {'null':>6} {model_head}{'pooled p':>10} "
+                      f"{'mixed p':>10}")
             lines += [header, "-" * len(header)]
             for r in one_rows:
-                mixed = f"{r['p_mixed']:.4g}" if r["p_mixed"] is not None else "—"
+                mixed = p_cell(r["p_mixed"])
                 treat = f"{r['treatment']} (n={r['n']})"
+                model = f"{p_cell(r['p_model']):>10} " if modelled else ""
                 lines.append(
                     f"{r['metric']:<20} {r['phase']:<14} {treat:<18} "
-                    f"{r['mean']:>8.3f} {r['null']:>6g} {r['p']:>10.4g} {mixed:>10}")
+                    f"{r['mean']:>8.3f} {r['null']:>6g} {model}{r['p']:>10.4g} "
+                    f"{mixed:>10}")
+        lines += self.experiment_lines(summary, facet, assessments)
         lines += self._appendix(summary)[0]
         return "\n".join(lines) + "\n"
 
@@ -1653,7 +1857,7 @@ class Project:
         delete_narrative_md(self.analysis_path)
 
     def ai_prompt(self) -> str:
-        if self.experiment_type.permutation_stats:
+        if self.experiment_type.permutation_stats and self.experiment_factor:
             stats = (
                 "The statistics table's headline is the permutation p, with "
                 "labels shuffled within each replicate so a replicate effect "
@@ -1661,6 +1865,22 @@ class Project:
                 "mixed-model p-values beside it are context — say whether "
                 "they agree, and comment on consistency across the "
                 "replicates table.")
+        elif self.experiment_type.permutation_stats:
+            stats = (
+                "The statistics table's headline is the permutation p, with "
+                "labels shuffled among every replicate's flies (the "
+                "experiment is not treated as a factor); the Welch and linear "
+                "mixed-model p-values beside it are context — say whether "
+                "they agree, and comment on consistency across the "
+                "replicates table.")
+        elif self.experiment_factor and len(self.experiment_names) > 1:
+            stats = (
+                "The statistics table's headline is the model p, with each "
+                "experiment a fixed effect so a replicate effect cannot pose "
+                "as a treatment effect; the pooled per-fly p and the linear "
+                "mixed-model p beside it are context — say whether they "
+                "agree, and comment on consistency across the replicates "
+                "table.")
         else:
             stats = (
                 "The statistics table shows both pooled per-fly tests and a "
@@ -1668,6 +1888,13 @@ class Project:
                 "replicate variation — comment on their agreement or "
                 "disagreement, and on consistency across the replicates "
                 "table.")
+        if self.experiment_factor and len(self.experiment_names) > 1:
+            stats += (
+                " The table 'The experiments' says, for each measure, whether "
+                "the experiments differ; where they do, the figures were "
+                "corrected to the average experiment before pooling. Report "
+                "any warning that the treatment's effect differs between "
+                "experiments.")
         return self.experiment_type.ai_summary_prompt() + (
             "\n\nProject context: this is a PROJECT-level report combining "
             f"{len(self.experiment_names)} replicate experiments of the same "
@@ -1684,7 +1911,9 @@ class Project:
     def render_figures(self, formats=("svg",)) -> list[str]:
         """Write the pooled publication figures to ``figures/`` straight from
         ``plot_specs.yaml`` — the headless equivalent of the Plot Editor's
-        save buttons. Returns the written paths."""
+        save buttons. Returns the written paths. With the Experiment factor
+        on, a figure whose experiments differ is drawn corrected, as the
+        Plot Editor and the Project Report draw it."""
         from . import pubfigures as pf
 
         _summary, facet, _excluded, missing = self.combined_frames()
@@ -1706,7 +1935,8 @@ class Project:
             df = pf.faceted_data_from_combined(
                 facet, info["metric"], [label_of[w] for w in windows],
                 lambda v: label_of[self.parse_window(v)],
-                self.experiment_type, self._design_global())
+                self.experiment_type, self._design_global(),
+                experiment_factor=self.experiment_factor)
             g = pf.build_ggplot(df, spec, style)
             for fmt in formats:
                 path = os.path.join(out_dir, f"{plot_id}.{fmt}")
@@ -1742,16 +1972,20 @@ class Project:
                     facet, info["metric"],
                     [label_of[w] for w in windows],
                     lambda v: label_of[self.parse_window(v)],
-                    self.experiment_type, self._design_global())
+                    self.experiment_type, self._design_global(),
+                    experiment_factor=self.experiment_factor)
                 g = pf.build_ggplot(df, spec, style)
                 png = pf.render_png_bytes(g, style, dpi=200)
                 w, h = Image.open(io.BytesIO(png)).size
+                caption = (f"All flies pooled across "
+                           f"{len(self.experiment_names)} replicates; "
+                           "styled by the project's plot_specs.yaml.")
+                verdict = pf.experiment_caption(df, spec)
+                if verdict:
+                    caption += " " + verdict
                 blocks.append(_m.Figure(
                     data=png, fmt="png", width_in=w / 200, height_in=h / 200,
-                    title=info["display"],
-                    caption=f"All flies pooled across "
-                            f"{len(self.experiment_names)} replicates; "
-                            "styled by the project's plot_specs.yaml."))
+                    title=info["display"], caption=caption))
             except Exception:  # noqa: BLE001
                 continue
         return blocks
@@ -1827,6 +2061,15 @@ class Project:
             "experiments are pooled by treatment. Every replicate shares the "
             "design factors exactly (validated at load); each replicate's "
             "exclusions and flags were applied before pooling."))
+        assessments = self.experiment_assessments(summary, facet)
+        if assessments:
+            report.add(_m.Paragraph(
+                "Each experiment is a factor (project.yaml's experiment_factor "
+                "is on): every statistic below has the experiment in its model "
+                "as a fixed effect, and each measure is tested for a "
+                "difference between the experiments. Where they differ "
+                "(p < 0.05), the figures move each value to the average "
+                "experiment before pooling; each figure's caption says which."))
         for warning in self.warnings:
             report.add(_m.Paragraph(f"Note: {warning}"))
 
@@ -1842,18 +2085,41 @@ class Project:
             for block in permutation_tables(
                     self.headline_results(summary, facet), project=True,
                     design=comparisons.Design.from_global(
-                        self._design_global(), labels)):
+                        self._design_global(), labels),
+                    blocked=self.experiment_factor):
                 report.add(block)
+        def p_cell(value):
+            return f"{value:.4g}" if value is not None else "—"
+        modelled = bool(assessments)
         rows, levels = [], []
         for r in ([] if self.experiment_type.permutation_stats
                   else self.comparison_rows(summary, facet)):
-            mixed = f"{r['p_mixed']:.4g}" if r["p_mixed"] is not None else "—"
-            rows.append([r["metric"], r["phase"],
-                         f"{r['a']} (n={r['n_a']})",
-                         f"{r['b']} (n={r['n_b']})",
-                         f"{r['diff']:+.3f}", f"{r['p_pooled']:.4g}", mixed])
+            cells = [r["metric"], r["phase"],
+                     f"{r['a']} (n={r['n_a']})",
+                     f"{r['b']} (n={r['n_b']})",
+                     f"{r['diff']:+.3f}"]
+            if modelled:
+                cells.append(p_cell(r["p_model"]))
+            rows.append(cells + [f"{r['p_pooled']:.4g}", p_cell(r["p_mixed"])])
             levels.append(_m.Level.OK if r["significant"] else None)
-        if rows:
+        if rows and modelled:
+            report.add(_m.Table(
+                columns=["Metric", "Phase", "Group A", "Group B",
+                         "Mean diff (B − A)", "Model p", "Pooled p", "Mixed p"],
+                rows=rows, row_levels=levels,
+                title="Statistical comparisons (experiment as a factor)",
+                caption="Model p: the headline — each pair's contrast in "
+                        "Value ~ experiment + treatment (the experiment a "
+                        "fixed effect), over a heteroscedasticity-robust "
+                        "standard error, Holm-adjusted for three or more "
+                        "treatments; it alone decides significance (α = 0.05, "
+                        "highlighted). '—': the experiment cannot be told "
+                        "apart from the treatment there, and the pooled p "
+                        "decides. Pooled p: Welch/Tukey on all flies. Mixed "
+                        "p: linear mixed model per pair with a per-experiment "
+                        "random intercept. No correction across phases or "
+                        "metrics. Full text in the _Stats.txt output."))
+        elif rows:
             report.add(_m.Table(
                 columns=["Metric", "Phase", "Group A", "Group B",
                          "Mean diff (B − A)", "Pooled p", "Mixed p"],
@@ -1878,14 +2144,19 @@ class Project:
         one_rows, one_levels = [], []
         for r in ([] if self.experiment_type.permutation_stats
                   else self.indifference_rows(summary, facet)):
-            mixed = f"{r['p_mixed']:.4g}" if r["p_mixed"] is not None else "—"
-            one_rows.append([r["metric"], r["phase"],
-                             f"{r['treatment']} (n={r['n']})",
-                             f"{r['mean']:.3f}", indifference.null_label(r["metric"]),
-                             f"{r['diff']:+.3f}", f"{r['p']:.4g}", mixed])
+            cells = [r["metric"], r["phase"],
+                     f"{r['treatment']} (n={r['n']})",
+                     f"{r['mean']:.3f}", indifference.null_label(r["metric"]),
+                     f"{r['diff']:+.3f}"]
+            if modelled:
+                cells.append(p_cell(r["p_model"]))
+            one_rows.append(cells + [f"{r['p']:.4g}", p_cell(r["p_mixed"])])
             one_levels.append(_m.Level.OK if r["significant"] else None)
         if one_rows:
-            report.add(indifference_table(one_rows, one_levels, mixed=True))
+            report.add(indifference_table(one_rows, one_levels, mixed=True,
+                                          model=modelled))
+        for block in self._experiment_blocks(assessments, _m):
+            report.add(block)
 
         report.add(_m.SectionDivider("Replicates"))
         rep_rows, rep_levels = [], []
@@ -1943,6 +2214,40 @@ class Project:
         for block in self._exclusion_blocks(excluded, _m):
             report.add(block)
         return report
+
+    def _experiment_blocks(self, assessments, _m) -> list:
+        """The report's table of each measure's verdict on the experiments,
+        and the warnings where the treatment's effect differs between them.
+        Nothing when the option is off or the Project pools one experiment."""
+        if not assessments:
+            return []
+        rows, levels = [], []
+        for a in assessments:
+            v = a.verdict
+            rows.append([a.metric, a.phase,
+                         f"{v.p:.4g}" if v.p is not None else "—",
+                         "yes" if v.differ else "no",
+                         f"{v.interaction_p:.4g}" if v.interaction_p is not None else "—",
+                         v.why_not or ("figures corrected" if v.differ
+                                       else "pooled as measured")])
+            levels.append(_m.Level.WARN if v.interaction else None)
+        blocks = [_m.Table(
+            columns=["Metric", "Phase", "Experiment p", "Corrected",
+                     "Treatment × experiment p", "Note"],
+            rows=rows, row_levels=levels, title="The experiments",
+            caption="Experiment p: whether the experiments differ, the joint "
+                    "test of the experiment in Value ~ treatment + experiment. "
+                    "Below 0.05 the figures move each value to the average "
+                    "experiment before pooling, and the corrected values are "
+                    "written beside the Combined Analysis tables. Treatment × "
+                    "experiment p: whether the treatment's effect differs "
+                    "between experiments — a warning only (amber), never part "
+                    "of the model.")]
+        for a in assessments:
+            if a.verdict.warning():
+                blocks.append(_m.Paragraph(
+                    f"Warning — {a.verdict.measure}: {a.verdict.warning()}"))
+        return blocks
 
     def _exclusion_blocks(self, excluded, _m) -> list:
         """The Project-level exclusion audit: one table naming every fly the

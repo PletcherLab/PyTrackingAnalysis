@@ -170,7 +170,26 @@ plots) beside a linear mixed model
 (treatment fixed, experiment random) that accounts for between-replicate
 variation — or, for a single treatment, a Test against Indifference with the
 same pooled + mixed pairing. A Valence Project adds the Permutation Test,
-shuffled within replicates, as its headline p.
+shuffled within replicates, as its headline p. While the Project treats each
+experiment as a factor (the **Experiment Factor**), every other type's
+headline is the **model p** instead, and the figures are corrected where the
+experiments differ.
+
+**Experiment Factor**:
+Which replicate (Experiment) a fly came from, as a fixed effect in a
+Project's pooled statistics: `experiment_factor:` at the top of
+`project.yaml`, on unless it says false, set by **Treat each experiment as a
+factor** in Project design…. Never part of the design, so never enforced on
+a replicate. On: every headline test has the replicate in its model (no
+treatment-by-replicate term); each measure — one metric in one phase — is
+tested for a difference between the experiments, with the interaction a
+warning only; where they differ (p < 0.05) the figures move each value to
+the average experiment and `<project>_Summary_Facet_corrected.csv` holds
+those values; where the replicate cannot be told apart from the treatment,
+the measure is analysed without it, said so. A Project of one replicate has
+none (ADR-0005 amendment, 2026-12; the Lab Hub's
+`docs/PROJECT_REPLICATES_PLAN.md`).
+_Avoid_: batch effect correction, normalization
 
 **Test against Indifference**:
 What a single-treatment experiment gets instead of a between-treatment

@@ -291,7 +291,8 @@ def faceted_data(experiment, metric: str) -> pd.DataFrame:
 def faceted_data_from_combined(facet_df: pd.DataFrame, metric: str,
                                phase_labels: list[str],
                                label_for, experiment_type=None,
-                               global_cfg: dict | None = None) -> pd.DataFrame:
+                               global_cfg: dict | None = None,
+                               experiment_factor: bool | None = None) -> pd.DataFrame:
     """Tidy per-fly data from a Project's combined facet frame.
 
     *label_for* maps a raw ``FacetRange`` cell to its display label;
@@ -299,21 +300,59 @@ def faceted_data_from_combined(facet_df: pd.DataFrame, metric: str,
     present) rides along so ``mark_experiments`` can encode it — and, with
     an *experiment_type* that runs the Permutation Test, so the headline
     results (shuffled within replicates) can be attached for the brackets.
+
+    *experiment_factor* is the Project's option (None: no Project, nothing
+    of it). On, with two or more experiments: in each phase where the
+    experiments differ the values are moved to the average experiment
+    (:mod:`.experiment_factor`); the brackets look up the headline, the
+    Model p for a type without the Permutation Test; and ``attrs`` carry the
+    figure's caption (``experiment_caption``) and the phases corrected
+    (``corrected_phases``). The statistics are always those of the values
+    as measured.
     """
     from . import comparisons
+    from . import experiment_factor as xfac
 
     if metric not in facet_df.columns:
         return pd.DataFrame(columns=["Treatment", "Phase", "Value"])
     df = comparisons.tidy_frame(facet_df, metric,
                                 facet_df["FacetRange"].map(label_for),
                                 list(phase_labels))
-    headline = (comparisons.headline_for(df, metric, experiment_type, global_cfg)
-                if len(df) else None)
-    return _drop_unplottable(df, metric, headline)
+    assessments = (xfac.assess_tidy(df, metric, bool(experiment_factor))
+                   if experiment_factor is not None and len(df) else {})
+    brackets = None
+    if getattr(experiment_type, "permutation_stats", False):
+        headline = (comparisons.headline_for(
+            df, metric, experiment_type, global_cfg,
+            pooled=xfac.pooled_phases(assessments)) if len(df) else None)
+        brackets = None if headline is None else _headline_brackets(headline)
+    elif experiment_factor and assessments:
+        brackets = xfac.headline_brackets(df, metric, assessments)
+    if experiment_factor and assessments:
+        df = xfac.correct_tidy(df, assessments)
+    kept = _drop_unplottable(df, metric, brackets=brackets)
+    if experiment_factor and assessments:
+        ## Plain strings: attrs are compared and deep-copied by pandas.
+        kept.attrs["experiment_verdicts"] = xfac.verdict_texts(assessments)
+        kept.attrs["corrected_phases"] = [p for p, a in assessments.items()
+                                          if a.correction is not None]
+    return kept
+
+
+def experiment_caption(df: pd.DataFrame, spec: "PlotSpec | None" = None) -> str:
+    """The sentence a pooled figure carries about its experiments: corrected
+    or pooled as measured, with the p value — empty outside a Project with
+    the Experiment factor on. Phases the spec hides are left out of it."""
+    from . import experiment_factor as xfac
+
+    texts = df.attrs.get("experiment_verdicts") or {}
+    phases = [p for p in (spec.facets or []) if p in texts] if spec is not None else []
+    return xfac.caption(texts, phases or None)
 
 
 def _drop_unplottable(df: pd.DataFrame, metric: str,
-                      headline: dict | None = None) -> pd.DataFrame:
+                      headline: dict | None = None,
+                      brackets: list | None = None) -> pd.DataFrame:
     """Drop rows with no treatment (an unassigned region) or no value.
 
     How many rows went for want of a treatment rides along in ``attrs``, so a
@@ -327,9 +366,11 @@ def _drop_unplottable(df: pd.DataFrame, metric: str,
     kept.attrs["n_unassigned"] = int(unassigned.sum())
     kept.attrs["metric"] = metric
     if headline is not None:
+        brackets = _headline_brackets(headline)
+    if brackets is not None:
         ## Plain tuples, not frames: attrs are compared and deep-copied by
         ## pandas, and a DataFrame there breaks both.
-        kept.attrs["headline"] = _headline_brackets(headline)
+        kept.attrs["headline"] = brackets
     return kept
 
 

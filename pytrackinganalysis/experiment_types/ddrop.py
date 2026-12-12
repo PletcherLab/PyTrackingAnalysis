@@ -10,6 +10,8 @@ and the report text.
 
 from __future__ import annotations
 
+import pandas as pd
+
 from .. import Parameters, config_validation, ddrop
 from .base import ExperimentType
 
@@ -73,15 +75,29 @@ class DDropExperimentType(ExperimentType):
     def project_analysis_appendix(self, project, summary) -> tuple[list, dict]:
         from .. import ddrop_analysis
         flies, trials, observation = self._project_tables(project, summary)
-        return (ddrop_analysis.stats_lines(flies, trials, observation),
+        block = bool(getattr(project, "experiment_factor", True))
+        return (ddrop_analysis.stats_lines(flies, trials, observation, block=block),
                 {"_DDrop_Effects.csv": ddrop_analysis.effects(flies)})
 
     def project_report_sections(self, project, summary) -> list:
+        from .. import experiment_factor as xfac
         from .. import report_figures
         flies, trials, observation = self._project_tables(project, summary)
+        ## The key-measures figure pools the tested measures, so it is drawn
+        ## as the Project's figures are: corrected to the average experiment
+        ## where the experiments differ.
+        assessments = project.experiment_assessments(summary, None)
+        figure_flies, caption = flies, ""
+        if assessments:
+            figure_flies = xfac.correct_frame(
+                flies, assessments, pd.Series(xfac.WHOLE, index=flies.index))
+            caption = " ".join(a.verdict.sentences()[0] for a in assessments
+                               if a.metric in project.tested_measures())
         return report_figures.ddrop_analysis_blocks(
             flies, trials, observation, project.name,
-            measures=project.tested_measures())
+            measures=project.tested_measures(),
+            block=bool(getattr(project, "experiment_factor", True)),
+            figure_flies=figure_flies, figure_caption=caption)
 
     def ai_summary_prompt(self) -> str:
         return super().ai_summary_prompt() + (

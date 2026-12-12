@@ -125,8 +125,11 @@ def test_combined_frames_and_build(tmp_path):
 
     result = p.build_combined_analysis()
     names = sorted(os.path.basename(w) for w in result["written"])
-    assert names == ["Proj_Excluded.csv", "Proj_Stats.txt",
-                     "Proj_Summary.csv", "Proj_Summary_Facet.csv"]
+    ## Two experiments, the Experiment factor on (the default): each
+    ## measure's verdict on them is written beside the pooled tables.
+    assert names == ["Proj_Excluded.csv", "Proj_Experiment_Factor.csv",
+                     "Proj_Stats.txt", "Proj_Summary.csv",
+                     "Proj_Summary_Facet.csv"]
     text = open(os.path.join(p.analysis_path, "Proj_Stats.txt"),
                 encoding="utf-8").read()
     assert "mixed" in text and "Welch" in text

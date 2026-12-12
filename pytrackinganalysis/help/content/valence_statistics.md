@@ -27,12 +27,26 @@ No correction is applied across phases, strata or metrics.
 
 ## In a Project
 
-Two things change when there are several replicates:
+A Project treats each experiment (each replicate) as a factor unless its **Project design...** clears **Treat each experiment as a factor** (`experiment_factor: false` in `project.yaml`). With it on, which is the default, two things change when there are several replicates:
 
 - **Shuffles stay within each replicate.** Labels move only between flies recorded together, so a replicate whose flies all happen to prefer Light cannot pose as a treatment effect.
 - **The statistic adjusts for replicate.** In place of a t over all flies pooled, each comparison uses the treatment's effect in the model `Value ~ replicate + treatment`, with replicate as a fixed effect. Its standard error is heteroscedasticity-robust (HC2), so unequal spreads are still handled the way Welch's t handles them. A replicate whose flies all run high or low no longer inflates the noise the comparison is measured against. With a single replicate this statistic is exactly Welch's t.
 
 The statistic is signed (it is the t, not an F), so a declared direction stays one-sided.
+
+A single treatment's **Sign-Flip Test** adjusts for replicate the same way: the flipped statistic is the mean of the replicates' means over its robust standard error. The one-sample t-test beside it pools the flies.
+
+With the option off, labels are shuffled among every replicate's flies and the statistic is the pooled Welch t (the one-sample t for a single treatment). Stats.txt and the report say so. The mixed model runs beside it either way.
+
+### The experiments
+
+With the option on, Stats.txt and the report also have a section **The experiments**. For each measure (one metric in one phase) it says:
+
+- **Whether the experiments differ:** the experiment's row in `Value ~ treatment + experiment`.
+- **Whether the figures were corrected.** Where the experiments differ (p < 0.05), the publication figures move each value to the average experiment before pooling: the replicate's estimated effect, less the average one, is taken away. The caption under each figure says **Corrected for the experiment** or **Pooled as measured**, with the p. The test itself is always computed on the values as measured.
+- **A warning** when the treatment's effect differs between experiments (the treatment-by-experiment test, p < 0.05). The pooled result is then an average over experiments that disagree. The headline model never includes that interaction.
+
+If the experiment cannot be told apart from the treatment, because each replicate holds treatments no other replicate holds, that measure is analysed without it: labels are shuffled among every fly, and the section says why.
 
 Beside the permutation p, the Project shows:
 
@@ -65,6 +79,6 @@ Declare predictions in the Config Editor (**Directional Hypotheses**) or, for a 
 
 - **Stats.txt** opens with how the p-values were computed, the seed, and the declared predictions. Each test then lists its groups, the difference (B - A), the permutation p with how it was obtained, and the Welch p.
 - **Report tables** lead with **Permutation p**. It alone decides **Significant** and the row highlight. A dagger (†) marks a one-sided test, and the caption names the prediction.
-- **Publication figures** bracket the headline permutation p, looked up from the same results, never recomputed on the treatments a figure shows. Only pairs that are a real comparison get a bracket, and a one-sided p is labelled `(one-sided)`.
+- **Publication figures** bracket the headline permutation p, looked up from the same results, never recomputed on the treatments a figure shows. Only pairs that are a real comparison get a bracket, and a one-sided p is labelled `(one-sided)`. In a Project the bracket follows the option, as the tables do, and a corrected figure's dots are the corrected values.
 
-A Custom experiment on the same two-choice tracker keeps Welch's t-test and Tukey HSD on the treatment labels.
+A Custom experiment on the same two-choice tracker keeps Welch's t-test and Tukey HSD on the treatment labels. In a Project with the option on, its headline is the **Model p** instead: the same replicate-adjusted t as above, on a t distribution, Holm-adjusted for three or more treatments. The pooled Welch/Tukey p and the mixed-model p stay beside it, and a figure's brackets show the Model p.

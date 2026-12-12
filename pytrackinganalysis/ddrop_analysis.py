@@ -7,7 +7,9 @@ The same analyses serve one recording and a Project. They read two tables:
 
 A Project's tables carry an ``Experiment`` column. A fly is then
 ``Experiment`` + ``Fly``, and the replicate stratifies the latency model and
-adjusts the reached model.
+adjusts the reached model — while the Project treats each experiment as a
+factor (``experiment_factor:``, on by default) and the experiment can be told
+apart from the treatment. *block* False leaves the replicate out of both.
 
 What is here:
 
@@ -96,6 +98,16 @@ def _replicates(frame) -> int:
     return frame["Experiment"].nunique() if "Experiment" in frame.columns else 1
 
 
+def _blocking(data, trials, block: bool) -> tuple[bool, str]:
+    """Whether the replicate goes into a model of *data* (latency_data
+    rows), and if not, while asked to, why not."""
+    if not block or trials is None or _replicates(trials) < 2:
+        return False, ""
+    from labkit.project import experiment as xf
+    reason = xf.why_not(data["Treatment"].astype(str), data["Stratum"].astype(str))
+    return (not reason), reason
+
+
 # ---------------------------------------------------------------------------
 # Every measure, every pair of treatments
 # ---------------------------------------------------------------------------
@@ -181,10 +193,14 @@ def _wald(params, cov):
     return float(chi2.sf(stat, len(params)))
 
 
-def latency_tests(trials, observation, heights=LATENCY_HEIGHTS) -> list:
+def latency_tests(trials, observation, heights=LATENCY_HEIGHTS,
+                  block: bool = True) -> list:
     """Per height: the Cox model (treatment against the first level, robust
     standard errors clustered by fly, stratified by replicate) and the
-    log-rank test, as dicts."""
+    log-rank test, as dicts. Without *block*, or where the replicate cannot
+    be told apart from the treatment (said in ``experiment_note``), neither
+    is stratified. A stratified model gives no test of the replicates: each
+    has a baseline of its own."""
     from statsmodels.duration.hazard_regression import PHReg
     from statsmodels.duration.survfunc import survdiff
 
@@ -194,7 +210,8 @@ def latency_tests(trials, observation, heights=LATENCY_HEIGHTS) -> list:
         levels = treatments(data)
         result = {"height": height, "levels": levels, "n_trials": len(data),
                   "n_flies": data["Cluster"].nunique(), "rows": [],
-                  "p_cox": np.nan, "p_logrank": np.nan, "note": ""}
+                  "p_cox": np.nan, "p_logrank": np.nan, "note": "",
+                  "stratified": False, "experiment_note": ""}
         counts = data.groupby("Treatment")["Event"].agg(["sum", "count"])
         result["reached"] = {t: (int(counts.loc[t, "sum"]), int(counts.loc[t, "count"]))
                              for t in counts.index}
@@ -206,7 +223,9 @@ def latency_tests(trials, observation, heights=LATENCY_HEIGHTS) -> list:
             result["note"] = "no trial reached this height"
             out.append(result)
             continue
-        strata = data["Stratum"].to_numpy() if _replicates(trials) > 1 else None
+        blocked, reason = _blocking(data, trials, block)
+        result["stratified"], result["experiment_note"] = blocked, reason
+        strata = data["Stratum"].to_numpy() if blocked else None
         exog = _dummies(data["Treatment"].to_numpy(), levels)
         try:
             with warnings.catch_warnings():
@@ -241,17 +260,21 @@ def latency_tests(trials, observation, heights=LATENCY_HEIGHTS) -> list:
 # Reaching the top
 # ---------------------------------------------------------------------------
 
-def reached_tests(trials, height=90) -> dict:
+def reached_tests(trials, height=90, block: bool = True) -> dict:
     """Whether a knock-down trial reached *height*% of the tube, by
     treatment: counts, and a logistic GEE clustered by fly (replicates as
-    fixed effects in a Project) giving each level's odds ratio against the
-    first."""
+    fixed effects in a Project, with *block*) giving each level's odds ratio
+    against the first, and ``p_experiment``, the joint Wald test of the
+    replicates' terms: whether the experiments differ. Where the replicate
+    cannot be told apart from the treatment, ``experiment_note`` says so and
+    the model leaves it out."""
     import statsmodels.api as sm
 
     data = latency_data(trials, height, observation=np.inf)
     levels = treatments(data)
     counts = data.groupby("Treatment")["Event"].agg(["sum", "count"])
     result = {"height": height, "levels": levels, "rows": [], "p": np.nan,
+              "p_experiment": np.nan, "adjusted": False, "experiment_note": "",
               "note": "", "n_trials": len(data), "n_flies": data["Cluster"].nunique(),
               "reached": {t: (int(counts.loc[t, "sum"]), int(counts.loc[t, "count"]))
                           for t in counts.index}}
@@ -264,7 +287,9 @@ def reached_tests(trials, height=90) -> dict:
                           "reached the height, or none did")
         return result
     exog = [np.ones(len(data)), *_dummies(data["Treatment"].to_numpy(), levels).T]
-    if _replicates(trials) > 1:
+    blocked, reason = _blocking(data, trials, block)
+    result["adjusted"], result["experiment_note"] = blocked, reason
+    if blocked:
         strata = sorted(set(data["Stratum"]))
         exog += [(data["Stratum"].to_numpy() == s).astype(float) for s in strata[1:]]
     try:
@@ -284,8 +309,13 @@ def reached_tests(trials, height=90) -> dict:
                 "lo": math.exp(params[i] - 1.96 * bse[i]),
                 "hi": math.exp(params[i] + 1.96 * bse[i]),
                 "p": float(pvalues[i])})
-        cov = np.asarray(fit.cov_params())[1:1 + k, 1:1 + k]
+        full_cov = np.asarray(fit.cov_params())
+        cov = full_cov[1:1 + k, 1:1 + k]
         result["p"] = float(pvalues[0]) if k == 1 else _wald(params, cov)
+        if blocked:
+            rest = np.asarray(fit.params)[1 + k:]
+            if len(rest):
+                result["p_experiment"] = _wald(rest, full_cov[1 + k:, 1 + k:])
     except Exception as err:  # noqa: BLE001
         result["note"] = f"model failed: {err}"
     return result
@@ -568,9 +598,10 @@ def _p(value) -> str:
         else f"{value:.4g}"
 
 
-def stats_lines(flies, trials, observation) -> list:
+def stats_lines(flies, trials, observation, block: bool = True) -> list:
     """The DDrop analyses as lines for ``_Stats.txt``. Each analysis is
-    its own section: one that fails says so and the others still run."""
+    its own section: one that fails says so and the others still run.
+    *block*: the Project treats each experiment as a factor."""
     bar = "=" * 72
     project = flies is not None and "Experiment" in flies.columns \
         and flies["Experiment"].nunique() > 1
@@ -581,13 +612,17 @@ def stats_lines(flies, trials, observation) -> list:
                "never", "passed the height is censored at the end of the observation; "
                "trials it", "started high in are left out. Cox p: treatment vs. the "
                "first level, standard", "errors clustered by fly"
-               + (", stratified by replicate." if project else "."),
+               + (", stratified by replicate." if project and block
+                  else "; replicates pooled (the experiment is not treated "
+                       "as a factor)." if project else "."),
                "Log-rank p treats every trial as independent.", ""]
-        for test in latency_tests(trials, observation):
+        for test in latency_tests(trials, observation, block=block):
             counts = ", ".join(f"{t} {r}/{n}" for t, (r, n) in test["reached"].items())
             out.append(f"  {test['height']}%: reached {counts} — Cox p = "
                        f"{_p(test['p_cox'])}, log-rank p = {_p(test['p_logrank'])}"
                        + (f" ({test['note']})" if test["note"] else ""))
+            if test.get("experiment_note"):
+                out.append(f"      not stratified: {test['experiment_note']}.")
             for row in test["rows"]:
                 out.append(f"      {row['level']} vs {row['reference']}: hazard ratio "
                            f"{row['hr']:.3g} [{row['lo']:.3g}, {row['hi']:.3g}], "
@@ -595,13 +630,18 @@ def stats_lines(flies, trials, observation) -> list:
         return out
 
     def reaching():
-        reached = reached_tests(trials)
+        reached = reached_tests(trials, block=block)
         counts = ", ".join(f"{t} {r}/{n}" for t, (r, n) in reached["reached"].items())
         out = [f"Reaching {reached['height']}% (knock-down trials): {counts}",
                "  Logistic GEE clustered by fly"
-               + (" with replicates as fixed effects" if project else "")
+               + (" with replicates as fixed effects" if reached["adjusted"] else "")
                + f": p = {_p(reached['p'])}"
                + (f" ({reached['note']})" if reached["note"] else "")]
+        if reached["adjusted"]:
+            out.append(f"  The experiments differ? Joint Wald test of the "
+                       f"replicates' terms: p = {_p(reached['p_experiment'])}.")
+        elif reached["experiment_note"]:
+            out.append(f"  Replicates pooled: {reached['experiment_note']}.")
         for row in reached["rows"]:
             out.append(f"      {row['level']} vs {row['reference']}: odds ratio "
                        f"{row['or']:.3g} [{row['lo']:.3g}, {row['hi']:.3g}], "
