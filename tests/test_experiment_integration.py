@@ -250,3 +250,39 @@ def test_the_loader_reads_the_workbook_the_classifier_reads(tmp_path):
 
     exp = ExperimentMod.Experiment(str(root))
     assert exp.arena.experiment_name == "Synthetic"
+
+
+def test_a_config_with_non_ascii_text_reads_alike_in_every_locale(tmp_path):
+    """The Config Editor writes tracking_config.yaml in UTF-8. The loader and
+    ExperimentalDesign opened it without naming an encoding, so Windows read
+    it in its ANSI code page: a level such as '5 µM' came back garbled, or
+    the config could not be read at all. Run here under an ASCII locale,
+    which fails the same way."""
+    import json
+    import os
+    import subprocess
+    import sys
+    import textwrap
+
+    config = tmp_path / "tracking_config.yaml"
+    config.write_text("global:\n  tracking_type: TRACKER\ntracking_regions:\n"
+                      "  T_1:\n    experimental_factors: 5 µM\n", encoding="utf-8")
+    script = textwrap.dedent("""
+        import json, sys, types
+        from pytrackinganalysis import Experiment, ExperimentalDesign
+        path = sys.argv[1]
+        loaded = Experiment.Experiment._load_config(
+            types.SimpleNamespace(config_path=path))
+        design = ExperimentalDesign.ExperimentalDesign.__new__(
+            ExperimentalDesign.ExperimentalDesign)
+        design.read_yaml_config(path)
+        print(json.dumps([loaded["tracking_regions"]["T_1"]["experimental_factors"],
+                          design.tracking_regions["Treatment"].tolist()]))
+    """)
+    env = {**os.environ, "LC_ALL": "C", "PYTHONCOERCECLOCALE": "0",
+           "PYTHONUTF8": "0", "MPLBACKEND": "Agg"}
+    done = subprocess.run([sys.executable, "-X", "utf8=0", "-c", script, str(config)],
+                          capture_output=True, text=True, encoding="utf-8",
+                          errors="replace", env=env, timeout=120)
+    assert done.returncode == 0, done.stderr
+    assert json.loads(done.stdout.strip().splitlines()[-1]) == ["5 µM", ["5 µM"]]

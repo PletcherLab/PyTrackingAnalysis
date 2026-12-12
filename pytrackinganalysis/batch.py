@@ -28,6 +28,7 @@ silently substituted for a Project that has none.
 from __future__ import annotations
 
 import os
+import sys
 from dataclasses import dataclass
 
 import yaml
@@ -633,9 +634,12 @@ def fold_member_key(value) -> str:
 
     ``os.path.normcase`` alone is not enough: on Windows it also turns ``/``
     into ``\\``, so a prefix test against ``key + "/"`` never matched and
-    every row of a scoped Removal Sheet was skipped there.
+    every row of a scoped Removal Sheet was skipped there. On a Mac it folds
+    nothing, though the Mac's file system ignores case as Windows' does, so
+    the key is folded here.
     """
-    return os.path.normcase(normalize_member_key(value)).replace("\\", "/")
+    folded = os.path.normcase(normalize_member_key(value)).replace("\\", "/")
+    return folded.lower() if sys.platform == "darwin" else folded
 
 
 def normalize_sheet_rows(rows) -> list:

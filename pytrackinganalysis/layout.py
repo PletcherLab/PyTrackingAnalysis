@@ -90,6 +90,12 @@ KEEP_SUFFIXES = (".yaml", ".yml")
 #: and its presence means someone has that workbook open right now.
 _IGNORED_PREFIXES = ("~$", ".")
 
+#: What a file manager keeps in a folder, left where it is as a hidden file
+#: is: Windows Explorer's thumbnail cache, which it holds open while it shows
+#: the folder (on the lab's share too), so that moving it failed, its folder
+#: settings, and a Mac's custom folder icon. Compared in lower case.
+SYSTEM_FILES = frozenset({"thumbs.db", "ehthumbs.db", "desktop.ini", "icon\r"})
+
 #: Subdirectories of a Project that are never replicates. Without this a
 #: Project's own ``data/`` (one that also holds a recording, or a stray copy)
 #: reads as an Unfiled Recording, and filing it would nest ``data/data/``.
@@ -280,12 +286,17 @@ def resolve_data_folder(directory, value) -> str:
 
     An absolute value is kept as it is. Resolution is the operating system's
     own — ``realpath``, so ``..`` is taken after any symlink, exactly as an
-    ``open()`` of the joined path would take it. Windows accepts backslashes
-    as separators natively; elsewhere a backslash is part of a name, which is
-    why the config linter asks for forward slashes.
+    ``open()`` of the joined path would take it. A Project is shared between
+    systems, so a value written on Windows (``..\\runs\\R1\\data``) is read
+    with either separator everywhere: on macOS and Linux a backslash is a
+    separator too. The config linter still asks for forward slashes, which
+    every reader takes.
     """
+    value = str(value)
+    if os.sep == "/":
+        value = value.replace("\\", "/")
     return os.path.realpath(os.path.join(os.path.abspath(str(directory)),
-                                         str(value)))
+                                         value))
 
 
 def _contains(folder, path) -> bool:
@@ -936,7 +947,8 @@ def plan_filing(directory) -> FilingPlan:
 
     ``.xlsx``/``.csv`` go to ``data/``; every other loose file goes to
     ``data/extra_files/``; ``.yaml``/``.yml``, a Removal Sheet, hidden files, Excel
-    lock files, symlinks, and every subdirectory stay exactly where they are. A
+    lock files, a file manager's own (:data:`SYSTEM_FILES`), symlinks, and
+    every subdirectory stay exactly where they are. A
     destination that already exists is never overwritten — it is skipped and
     reported.
     """
@@ -997,7 +1009,7 @@ def plan_filing(directory) -> FilingPlan:
         if os.path.islink(source):
             plan.skipped.append((name, "symlink — left where it is"))
             continue
-        if name.startswith(_IGNORED_PREFIXES):
+        if name.startswith(_IGNORED_PREFIXES) or lower in SYSTEM_FILES:
             continue
         if lower.endswith(KEEP_SUFFIXES) or _is_sidecar(name):
             continue

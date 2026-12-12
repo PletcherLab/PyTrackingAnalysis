@@ -64,7 +64,7 @@ class ExperimentalDesign:
     def read_yaml_config(self, file_name):
         tracking_regions = []
         counting_regions = {}
-        with open(file_name, 'r') as file:
+        with open(file_name, 'r', encoding='utf-8') as file:
             config = yaml.safe_load(file)
 
         if 'tracking_regions' in config:

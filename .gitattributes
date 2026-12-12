@@ -1,0 +1,5 @@
+# Every file is checked out exactly as it was committed, on Windows, macOS and Linux.
+# Git for Windows would otherwise change line endings on checkout (core.autocrlf), and a
+# file committed with other endings could then show as changed, so that the Lab Hub's
+# Get the latest leaves the clone as it is.
+* -text

@@ -180,6 +180,27 @@ usually with no test failing in this repository.
       `app`. Results, never raw data. Progress goes to stderr. It exits 0 when `ok`, 1 when
       not, and 2 for a command typed wrongly, and on failure the last line of stderr is a
       sentence a person can act on.
+11. **Work the same on Windows, macOS and Linux.** The lab's computers run all three, and
+    share the Lab Data Store and Projects between them; the code was written on Linux
+    (reviewed for the other two on 2026-12-12).
+    - Name UTF-8 for every text file and pipe: `encoding="utf-8"` in `open`,
+      `read_text`, `write_text`, and in `subprocess.run(..., text=True)`. Windows'
+      default is its own code page, which garbles `µ` or `w¹¹¹⁸`, or cannot write them.
+      Excel on Windows saves CSV in cp1252: read UTF-8 first, then cp1252.
+    - Write a path inside a file with `/`, relative where it can be, and read `\` too. A
+      relative path cannot cross drives on Windows (`os.path.relpath` raises
+      `ValueError`): say so in a sentence.
+    - Compare paths without regard to case on Windows and on a Mac. `os.path.normcase`
+      folds case only on Windows.
+    - Expect a file to be open in another program on Windows (a CSV in Excel, a PDF in a
+      reader): replacing or moving it fails with `PermissionError`. Say which file, and to
+      close it. pyLabKit's `atomic_write_text` tries again for a moment, then says so.
+    - Refuse a name a person types for a new folder or file that Windows cannot make:
+      one holding `< > : " / \ | ? *`, ending in a dot or a space, or `CON`, `PRN`,
+      `AUX`, `NUL`, `COM1` to `COM9`, `LPT1` to `LPT9`. The Lab Hub refuses such a `name`
+      value before a Job starts.
+    - Start any subprocess on Windows with `creationflags=subprocess.CREATE_NO_WINDOW`,
+      so no console flashes up.
 
 ## Before you finish a change that touches any of this
 

@@ -7,6 +7,7 @@
    - [Windows](#21-windows)
    - [macOS](#22-macos)
    - [Linux](#23-linux)
+   - [Working on Windows and macOS](#24-working-on-windows-and-macos)
 3. [Directory structure: experiments and Projects](#3-directory-structure-experiments-and-projects)
 4. [The tracking\_config.yaml reference](#4-the-tracking_configyaml-reference)
 5. [The desktop UI](#5-the-desktop-ui)
@@ -59,15 +60,39 @@ There are several ways to drive the pipeline:
 
 ## 2. Environment setup with uv
 
+In the lab you rarely do this by hand: the **Lab Hub** finds pyTrack in the
+Software Folder, builds its environment (**Build its environment**, in the
+card's **…** menu) and starts it for you. The Lab Hub's user guide, chapter 2,
+"Setting up a computer" (`PletcherLabHub/docs/user-guide/2-running-the-lab-hub.md`),
+gives the whole setup. This section is the same thing for pyTrack alone.
+
 [uv](https://docs.astral.sh/uv/) is a fast Python package manager that reads
 `pyproject.toml` and locks exact dependency versions.  The project requires
-**Python 3.13 or later**.
+**Python 3.13 or later**; uv fetches it when the computer has none.
+
+What every computer needs:
+
+- **git** and **uv**;
+- a **GitHub account with access to the lab's private repositories**.
+  pyTrack is built on **pyLabKit**, the lab's shared library, which is
+  private, as are the Lab Hub, pyEggs, pyConEx and LabData;
+- the **Software Folder**: one folder holding this repository's clone beside
+  pyLabKit's, whose folder must be named exactly `pyLabKit`
+  (`pyproject.toml` finds it at `../pyLabKit`). The Lab Hub and the other
+  apps' clones go in the same folder.
+
+Keep the Software Folder out of any online, synced folder: OneDrive, iCloud
+Drive (a Mac's Desktop and Documents too, when iCloud syncs them), Dropbox or
+Google Drive. Syncing makes building and running the apps slow, and can lock
+or half-sync files. Use `C:\LabSoftware` on Windows and a `LabSoftware` folder
+in your home folder on a Mac.
 
 ### 2.1 Windows
 
-**Install uv**
+**Install git and uv**
 
-Open PowerShell and run:
+Install [Git for Windows](https://git-scm.com/download/win), then open
+PowerShell and run:
 
 ```powershell
 powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
@@ -75,9 +100,12 @@ powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | ie
 
 Restart the terminal so `uv` is on `PATH`.
 
-**Clone the repository and create the environment**
+**Clone the repositories and create the environment**
 
 ```powershell
+mkdir C:\LabSoftware
+cd C:\LabSoftware
+git clone https://github.com/spletcher1/pyLabKit.git
 git clone https://github.com/spletcher1/PyTrackingAnalysis.git
 cd PyTrackingAnalysis
 
@@ -86,7 +114,8 @@ uv sync
 ```
 
 `uv sync` reads `pyproject.toml`, downloads and installs all dependencies into
-`.venv\`, and is idempotent — safe to run again after pulling updates.
+`.venv\`, pyLabKit included, and is idempotent — safe to run again after
+pulling updates.
 
 **Activate the environment (optional — uv run works without it)**
 
@@ -118,7 +147,10 @@ uv run pytrack-hub "C:\Users\you\Experiments\Trial1"
 
 ### 2.2 macOS
 
-**Install uv**
+**Install git and uv**
+
+git comes with Apple's Command Line Tools: run `xcode-select --install` once
+if `git --version` asks for them. Then:
 
 ```bash
 curl -LsSf https://astral.sh/uv/install.sh | sh
@@ -126,9 +158,12 @@ curl -LsSf https://astral.sh/uv/install.sh | sh
 
 Restart the terminal (or run `source ~/.zshrc` / `source ~/.bash_profile`).
 
-**Clone the repository and create the environment**
+**Clone the repositories and create the environment**
 
 ```bash
+mkdir -p ~/LabSoftware
+cd ~/LabSoftware
+git clone https://github.com/spletcher1/pyLabKit.git
 git clone https://github.com/spletcher1/PyTrackingAnalysis.git
 cd PyTrackingAnalysis
 uv sync
@@ -157,14 +192,17 @@ uv run pytrack-hub
 uv run pytrack-hub /path/to/Trial1
 ```
 
-> **macOS display server note:** PyQt6 requires a display.  Confirm XQuartz is
-> not needed (native macOS Cocoa backend is used automatically).
+> **macOS display note:** PyQt6 draws with macOS's own windowing; XQuartz is
+> not needed.  The same build runs on Apple silicon and Intel Macs.
 
 ---
 
 ### 2.3 Linux
 
-**Install uv**
+**Install git and uv**
+
+Install git from your distribution (`sudo apt install git`,
+`sudo dnf install git`), then:
 
 ```bash
 curl -LsSf https://astral.sh/uv/install.sh | sh
@@ -188,9 +226,12 @@ On Fedora/RHEL:
 sudo dnf install xcb-util-cursor libxkbcommon-x11
 ```
 
-**Clone the repository and create the environment**
+**Clone the repositories and create the environment**
 
 ```bash
+mkdir -p ~/LabSoftware
+cd ~/LabSoftware
+git clone https://github.com/spletcher1/pyLabKit.git
 git clone https://github.com/spletcher1/PyTrackingAnalysis.git
 cd PyTrackingAnalysis
 uv sync
@@ -220,11 +261,49 @@ uv run pytrack-plots /path/to/MyStudy  # Plot Editor (a Project)
 
 ---
 
+### 2.4 Working on Windows and macOS
+
+- **Close results in Excel before running again (Windows).**  Windows will not
+  let pyTrack replace a file another program holds open: a `*_Summary.csv`,
+  `*_Stats.txt` or report PDF open in Excel or a PDF viewer makes **Run
+  Analysis** or **Create report** fail, and the **Errors** tab says
+  *Permission denied* and names the file.  Close it and run again.  Close a
+  DTrack workbook too before filing a loose recording into `data/`: filing
+  refuses while Excel has it open.
+- **Folder names that work everywhere.**  The lab's data is shared between
+  Windows, macOS and Linux computers.  Name Projects and experiment folders
+  without `< > : " / \ | ? *`, without a trailing dot or space, and not
+  `CON`, `PRN`, `AUX`, `NUL`, `COM1`… or `LPT1`…, or Windows cannot open them.
+  Windows and macOS ignore case in names, so `Rep1` and `rep1` are one folder
+  there: never let two names differ only in case.
+- **Forward slashes in the files.**  Write paths in `tracking_config.yaml`
+  (`data_folder:`, §4.7) and `tracking_member.yaml` relative and with forward
+  slashes, so a file written on one system reads on the others.  pyTrack also
+  reads a backslash as a separator on every system, but other programs may
+  not; **Validate YAMLs** notes a backslash or an absolute path.
+- **A file manager's own files stay put.**  Filing a loose recording into
+  `data/` leaves `Thumbs.db`, `desktop.ini` and a Mac's folder icon where they
+  are, as it does hidden files: Explorer holds `Thumbs.db` open.
+- **Short paths on Windows.**  Windows limits a path to 260 characters unless
+  long paths are turned on.  A Project deep inside a long folder, with
+  pyTrack's output names added, can pass that; keep Projects near the top of
+  a drive or share.
+- **CSV files from Excel.**  **Import design CSV…** and a Removal Sheet
+  (`removed_regions.csv`, §9.2.3) read Excel's CSV as saved on Windows as
+  well as UTF-8.
+- **Settings** are kept in `.config/pytrackinganalysis` in your home folder on
+  every system (`C:\Users\<you>\.config\pytrackinganalysis` on Windows).
+
+---
+
 ### Updating the environment
 
-After pulling new commits:
+The Lab Hub's **Get the latest** brings every app's clone, pyLabKit's
+included, to the newest code being tested and rebuilds each environment.  By
+hand, from this clone, pull both clones and sync:
 
 ```bash
+git -C ../pyLabKit pull
 git pull
 uv sync          # installs / removes packages to match the updated lock file
 ```
@@ -285,7 +364,7 @@ replicates of one design (see `docs/adr/0005`):
 
 ```
 MyProject/
-├── project.yaml                 ← makes it a Project (notes, design, scripts; name optional)
+├── project.yaml                 ← makes it a Project (notes, design, scripts; name and experiment_factor optional)
 ├── plot_specs.yaml              ← project-level publication figure specs
 ├── analysis/                    ← Combined Analysis (pooled CSVs + stats + AI narrative)
 ├── figures/                     ← project publication figures (SVG/PDF)
@@ -322,10 +401,12 @@ pipeline**. See
 **scripts_guide.md §8**. Flies from
 the same treatments are **pooled across replicates** for the combined plots,
 data, and statistics: the Combined Analysis stacks each replicate's
-*filtered* summaries with an `Experiment` column, and its statistics show the
-pooled per-fly Welch/Tukey tests beside a **linear mixed model** (treatment
-fixed, experiment random intercept) that accounts for between-replicate
-variation. A single-treatment Project has no pair to compare, so its PI and
+*filtered* summaries with an `Experiment` column, and by default treats each
+experiment as a factor (§8.6): the headline tests have the experiment in
+their model as a fixed effect, beside the pooled per-fly Welch/Tukey tests
+and a **linear mixed model** (treatment fixed, experiment random intercept),
+and where the experiments differ the figures are corrected to the average
+experiment. A single-treatment Project has no pair to compare, so its PI and
 Percentage are instead **tested against indifference** (0 and 0.5) — pooled,
 with a mixed-model companion when there are two or more replicates (§7).
 A parent folder from the retired batch-over-experiments mode
@@ -961,7 +1042,9 @@ managed/
 - **Relative to the experiment folder, with forward slashes.** An absolute
   path works, but **Validate YAMLs**, the Config Editor's save and the loader
   note that it is not portable — it breaks when the share is mounted
-  somewhere else. On Windows, backslashes are accepted too.
+  somewhere else. Backslashes, as Windows writes them, are read as
+  separators on every system, but forward slashes are what every program
+  reads.
 - **Only ever read.** `analysis/`, `qc/`, the report,
   `analysis/.pytracking_run.json` and `removed_regions.yaml` are written in the
   experiment folder, exactly as without the key. Nothing files, moves or
@@ -994,7 +1077,7 @@ as **Data folder** on the Global tab. See `docs/adr/0018`.
 ### 4.8 `about` — what the recording is (optional)
 
 Whoever ran a recording knows things no file records: why it was run, who ran
-it, the flies' sex and age, the protocol, and what each design factor and
+it, the flies' sex, genotype and age, the protocol, and what each design factor and
 level means.  A top-level `about:` section says so, in your own words, beside
 the design it describes:
 
@@ -1006,6 +1089,7 @@ about:
   series: valence-mbon10-2026
   organism: Drosophila melanogaster
   sex: [female]
+  genotype: mixed
   age_at_start: 5-7 days
   protocol: {name: Valence two-choice, version: "2", link: https://example.org/valence}
   notes: Plate 3 was reloaded before the start.
@@ -1029,6 +1113,7 @@ global:
 | `series` | A name shared by replicate recordings of the same question. |
 | `organism`, `age_at_start` | Text. |
 | `sex` | A list of words (`[female, male]`); one word is read as a list of one. |
+| `genotype` | The flies' genotype: one from the lab's list, saved by its ID (`GEN-0012`), a name typed, or `mixed` when the recording holds more than one. |
 | `protocol` | `name`, `version`, `link`; plain text is read as the name. |
 | `notes` | Free text. |
 | `factors.<factor>.kind` | One of `genotype`, `treatment`, `diet`, `condition`, `sex`, `other`. |
@@ -1048,10 +1133,19 @@ global:
   `kind`, a title over 60 characters, a factor or level that
   `experimental_design_factors` does not declare: each is a note from the
   loader, the Config Editor's save and **Validate YAMLs**, and nothing more.
+- **`genotype: mixed` goes with a Genotype factor.**  A Genotype factor is
+  one of kind `genotype`, or one named Genotype with no kind; it says which
+  regions hold which flies.  A design with a Genotype factor of two or more
+  levels makes the genotype `mixed` (the About fills it in, as a factor of
+  kind `sex` makes the sex mixed).  `mixed` with no such factor, one genotype
+  beside one, and a Genotype factor of a single level are each noted: for the
+  last, give that genotype under **Genotype** and take the factor out of the
+  design.  LabData asks for the same before a filed recording is sealed.
 - **This recording's alone.**  Never under `global:`, never in a Project's
   `design:`, never inherited.  A Project only **notes** — in the Hub's Project
   panel, in **Validate YAMLs** and in the `validate_design` step — when two
-  replicates describe one level differently, because the Combined Analysis
+  replicates describe one level differently, or name different genotypes
+  while the design has no Genotype factor, because the Combined Analysis
   pools levels by name.  It is never an error and it is not printed on the
   Project Report.
 - **A new replicate starts from an earlier one.**  Replicates share most of
@@ -1145,7 +1239,8 @@ python -m pytrackinganalysis plots /path/to/MyProject
 ```
 
 **Desktop launcher / taskbar icon (Linux).** The apps set their own window
-icon (a fly in a tracking reticle), but on Wayland/GNOME the *taskbar* icon
+icon (pyTrack's badge from the Lab Hub: a route in white on a magenta
+rounded square), but on Wayland/GNOME the *taskbar* icon
 comes from a `.desktop` entry. Install entries for all four desktop apps —
 Hub, Config Editor, QC Viewer and Plot Editor — once per environment with:
 
@@ -1163,8 +1258,18 @@ All four apps persist the light/dark theme choice to
 `~/.config/pytrackinganalysis/ui.json`.  Recent projects — and the last-used
 AI provider/model — are tracked there too.
 
-Every app's top bar and most cards carry a **?** button that opens the in-app
+Every app's top bar (the Hub's: the right end of the row of clear buttons
+above the output) and most cards carry a **?** button that opens the in-app
 help on that topic — the same ground as this guide, one screen at a time.
+
+**Opened from the Lab Hub.**  The Lab Hub starts the Hub (`pytrack`) and the
+Config Editor (`pytrack-config`) on a folder, for the person using it:
+`pytrack-config <folder> --person <handle>`, or the variable `LABHUB_PERSON`.
+The window's title then names that person (*pyTrack — Config Editor ·
+asmith*) for as long as it is open, and a recording whose About names no
+experimenter starts with that handle in **Experimenter**.  The Config Editor
+the Hub's **Edit config…** opens is for the Hub's own person.  Started without
+a person, every window is as it always was.
 
 ---
 
@@ -1346,14 +1451,19 @@ It opens on **About**:
   fit a list), purpose, experimenter, series, and `run`, which is shown greyed
   when the file has one and cannot be typed; **Start from another
   recording…** asks for another recording's `tracking_config.yaml` and fills
-  in what replicates share — experimenter, series, organism, sex, age at
-  start, protocol, and the kinds and meanings of the factors and levels this
-  config declares.  Your title, purpose and notes are left as they are, and
-  nothing is saved until you save.  *The flies*: organism, sex and age at
-  start.  Sex is one of **female**, **male** or **mixed** (click the chosen
-  one again to clear it): saved as a one-word list such as `sex: [female]`,
-  and a file that lists more than one sex reads as mixed, as does a design
-  with a factor of kind `sex`.  *Protocol and notes*.
+  in what replicates share — experimenter, series, organism, sex, genotype,
+  age at start, protocol, and the kinds and meanings of the factors and
+  levels this config declares.  Your title, purpose and notes are left as
+  they are, and nothing is saved until you save.  *The flies*: organism, sex,
+  genotype and age at start.  Sex is one of **female**, **male** or **mixed**
+  (click the chosen one again to clear it): saved as a one-word list such as
+  `sex: [female]`, and a file that lists more than one sex reads as mixed, as
+  does a design with a factor of kind `sex`.  **Genotype** drops down the
+  lab's genotypes, each as its name and ID (`W1118 (GEN-0002)`), after
+  *mixed*, and takes typing; the list comes from LabData through the Lab Hub,
+  so opened without the Lab Hub it is empty and you type the name.  A design
+  with a Genotype factor of two or more levels fills in *mixed* (§4.8).
+  *Protocol and notes*.
 - **Design** — the *Experiment* card (Experiment type, Tracking type and
   Tracking rig, with the type's summary line); the *Design factors* card, one
   table of Factor, **Kind** and Levels (comma-separated) with **Add factor**,
@@ -1487,6 +1597,15 @@ summarized, exclusion-filtered data.
   treatment assigned"* (every region's `experimental_factors` is blank:
   assign treatments in the Config Editor and re-run the analysis), or every
   treatment hidden, no facet ticked, or no fly with a value for the metric.
+- **The experiments.** When the Project treats each experiment as a factor
+  (§8.6) and the experiments differ for a metric in a phase (p < 0.05), that
+  phase's dots and means are corrected to the average experiment before
+  pooling.  A line under the preview says **Corrected for the experiment** or
+  **Pooled as measured**, with the p and any warning that the treatment's
+  effect differs between experiments; the same sentence captions the figure
+  in the Project report.  The brackets show each comparison's headline p,
+  computed on the values as measured: the permutation p for Valence, the
+  **Model p** for every other type.
 - **Save style as…** captures the current look under a name so subsequent
   plots come out identical; **Set as project default** makes it the style the
   app auto-loads for this project.
@@ -1674,7 +1793,7 @@ outputs to the Project root — see the last table below).
 | `*_plot_*.png` | One PNG per plot type, named after the plot method |
 | `*_AI_Summary.txt` | (Optional) The saved AI Summary; provenance (provider, model, date) on the first line. The report embeds it while this file exists; **every `run_analysis()` deletes it** so it can never describe a stale run |
 | `ai_narrative.md` | (Optional) The same AI Summary as Markdown, under a fixed, name-independent filename so `**/ai_narrative.md` finds every narrative in a tree. Written and deleted with its `.txt` sibling |
-| `<name>_report.pdf` | **Written to the experiment directory root** (beside `tracking_config.yaml`), named and titled after that directory. Multi-page PDF: cover with status lines → notes and AI Summary (when present) → analysis figures (per-phase when faceted) → statistical-comparisons table (or, with a single treatment, the **Tests against indifference** table) → structured experiment summary → QC figures (data quality plus per-tracker transitions/min and movement bars) |
+| `<name>_report.pdf` | **Written to the experiment directory root** (beside `tracking_config.yaml`), named and titled after that directory. Multi-page PDF: cover with status lines → notes and AI Summary (when present) → analysis figures (per-phase when faceted) → statistical-comparisons table (or, with a single treatment, the **Tests against indifference** table) → structured experiment summary → QC figures (data quality plus per-tracker transitions/min and movement bars). A Markdown copy, `<name>_report.md`, with its figures in `<name>_report_figures/`, is written beside it, even when the PDF cannot be, and the Hub shows it as a tab in its output panel |
 
 The experiment directory root also holds two **inputs** you may edit by hand:
 `tracking_config.yaml` (the design) and, when you have declared any,
@@ -1696,12 +1815,14 @@ different `name:` (§3).
 |------|----------|
 | `analysis/<project>_Summary.csv` / `_Summary_Facet.csv` | The Combined Analysis: each replicate's *filtered* summaries stacked with an `Experiment` first column |
 | `analysis/<project>_Excluded.csv` | All replicates' excluded flies, tagged by replicate |
-| `analysis/<project>_Stats.txt` | Pooled per-fly Welch/Tukey tests beside the mixed-model p-values (treatment fixed, experiment random intercept), plus any cross-replicate warnings. A single-treatment Project gets a **Tests against indifference** section instead: PI against 0 and Percentage against 0.5, pooled one-sample t-test beside an intercept-only mixed model (experiment random intercept; needs two or more replicates, else `—`) |
+| `analysis/<project>_Stats.txt` | Pooled per-fly Welch/Tukey tests beside the mixed-model p-values (treatment fixed, experiment random intercept), plus any cross-replicate warnings. When the Project treats each experiment as a factor (the default, §8.6) and has two or more replicates, the headline is the **Model p**, the experiment a fixed effect (Valence: the permutation p, shuffled within replicates), and a section **The experiments** says for each measure whether the experiments differ, whether its figures were corrected, and any treatment-by-experiment warning. A single-treatment Project gets a **Tests against indifference** section instead: PI against 0 and Percentage against 0.5, pooled one-sample t-test beside an intercept-only mixed model (experiment random intercept; needs two or more replicates, else `—`) |
+| `analysis/<project>_Experiment_Factor.csv` | With the experiment as a factor and two or more replicates: one row per metric and phase, with `experiment_p` (do the experiments differ), `corrected`, `interaction_p` (does the treatment's effect differ between them), a `note` saying why a measure was analysed without the experiment, and `shifts`, how far each experiment's values were moved |
+| `analysis/<project>_Summary_Facet_corrected.csv` (`<project>_Summary_corrected.csv` without phases) | Written when at least one measure was corrected: the table the figures are drawn from, each corrected metric moved to the average experiment in the phases where its experiments differ, every other cell as measured. A rebuild that corrects nothing removes it |
 | `analysis/<project>_AI_Summary.txt` | (Optional) The AI narrative; deleted by every `build_combined_analysis()` and recreated by **AI narrative…** |
 | `analysis/ai_narrative.md` | (Optional) The same narrative as Markdown, with front matter naming the level, model, and replicates. A fixed filename, so `**/ai_narrative.md` finds every narrative in a tree; written and deleted with its `.txt` sibling |
 | `plot_specs.yaml` | Publication-figure Plot Specs + Plot Styles (written by the Plot Editor, which saves every edit within about half a second) |
-| `figures/*.svg` / `*.pdf` | Vector publication figures rendered from the pooled data |
-| `<project>_report.pdf` | The Project Report: cover with per-replicate status → AI narrative (when present) → pooled publication figures → pooled + mixed statistics table (single treatment: the **Tests against indifference** table) → per-replicate summary table |
+| `figures/*.svg` / `*.pdf` | Vector publication figures rendered from the pooled data, corrected to the average experiment where the experiments differ (§8.6) |
+| `<project>_report.pdf` | The Project Report: cover with per-replicate status → AI narrative (when present) → pooled publication figures (each captioned **Corrected for the experiment** or **Pooled as measured** when the Project treats each experiment as a factor) → pooled + mixed statistics table (single treatment: the **Tests against indifference** table) → the table **The experiments** → per-replicate summary table. A Markdown copy, `<project>_report.md`, with its figures in `<project>_report_figures/`, is written beside it and shown as a tab in the Hub's output panel |
 
 ---
 
@@ -1735,6 +1856,9 @@ project-level publication figures, and builds a Project Report.
   assign that recording's regions.  Existing configs are never overwritten.
   For a single folder, **Initialize existing directory…** does the same and
   also files a recording still sitting loose at its root into `data/`.
+
+The same dialog holds **Treat each experiment as a factor**, ticked to
+begin with: how the Combined Analysis pools the replicates (§8.6).
 
 Opening a Project **hard-validates** every replicate's resolved config
 against the design and refuses to load on a mismatch, naming the offending
@@ -1914,6 +2038,65 @@ levels never mix outputs.  A Batch Run writes only into each Project the
 same way: the Batch folder itself gains at most a `batch.yaml` and, when the
 narrative was requested, a `batch_ai_narrative.md`; no batch-level *analysis*
 outputs exist.
+
+---
+
+### 8.6 The Experiment as a factor
+
+Replicates are recorded on different days, plates and batches of flies, so
+their flies can differ for reasons the treatments do not explain.  A Project
+therefore treats each experiment (each replicate) as a factor when it pools
+them, unless you turn that off.  The choice is the tick box **Treat each
+experiment as a factor**, on the **Combined Analysis:** row of the Project
+dialog that **Create project…**, **Initialize existing directory…** and
+**Project design…** open.  It is ticked for a new Project, and saved as `experiment_factor:` at the top of
+`project.yaml` (`true` when the key is absent), never under `design:`: it is
+how the Project pools its replicates, not a setting they share, so no
+replicate carries it and none is checked against it.  Turning it on or off
+asks only for the Combined Analysis again (**Create report** / **Update
+report**), never for a replicate's analysis.
+
+With it on, and two or more replicates:
+
+- **The headline test has the experiment in its model.**  A Valence
+  Project's Permutation Test shuffles labels within each replicate, with the
+  replicate a fixed effect in its statistic, and a single treatment's
+  Sign-Flip Test flips the replicate-adjusted t (see the
+  [permutation guide](permutation_guide.md)).  Every other type's headline
+  becomes the **Model p**: each pair's contrast in
+  `Value ~ experiment + treatment`, the experiment a fixed effect, over a
+  robust standard error.  The pooled Welch/Tukey p and the mixed-model p stay
+  beside it.
+- **Each measure is tested for a difference between the experiments.**  A
+  measure is one metric in one phase; the test is the experiment's row in
+  `Value ~ treatment + experiment`.
+- **Where the experiments differ (p < 0.05), that measure's figures are
+  corrected:** each value is moved to the average experiment before pooling,
+  in the measure's own units.  The Plot Editor says under its preview, and
+  the Project report under each figure, **Corrected for the experiment** or
+  **Pooled as measured**, with the p.  The tests themselves are always
+  computed on the values as measured.
+- **Whether the treatment's effect differs between experiments** is tested
+  too, and only ever reported as a warning; no model includes that
+  interaction.
+- **Where the experiment cannot be told apart from the treatment** (each
+  replicate holds treatments no other replicate holds), the measure is
+  analysed without it, and the output says why.
+- **DDrop** stratifies its Cox model and log-rank test by replicate and gives
+  the model of reaching the top each replicate as a fixed effect.
+
+`<project>_Stats.txt` gains a section **The experiments**, and the report a
+table of the same name, saying for each measure whether the experiments
+differ, whether its figures were corrected, and any warning.  The tables as
+measured are written as before; `<project>_Experiment_Factor.csv` and, when a
+measure was corrected, a corrected copy of the table the figures are drawn
+from go beside them (§7).
+
+With it off, every replicate's flies are pooled as they were measured, as
+before this option existed.  A Project of one replicate has no factor and is
+not changed.  A value of `experiment_factor:` that is neither true nor false
+stops the Project loading, with the reason; **Project design…** shows it
+ticked, and saving writes `true` or `false`.
 
 ---
 
@@ -2482,3 +2665,17 @@ uv run python -m pytrackinganalysis.clock_repair <experiment> --out <new folder>
 source .venv/bin/activate # activate on macOS / Linux
 .venv\Scripts\Activate.ps1  # activate on Windows PowerShell
 ```
+
+---
+
+### When you are stuck
+
+**Stuck? Ask Claude.**  Press **Chat with Claude…** at the top of the Lab Hub,
+choose the folder you are working in, and tell Claude what you were doing and
+the message you saw, word for word.  Claude can read your folder and the
+lab's help and guides, explain what the message means and what to do next,
+and do the work with you.  It asks before it saves anything, and it never
+changes anything already filed or writes in the Lab Data Store.  A Chat needs
+Claude Code on the computer, signed in to your own Claude account (see the
+Lab Hub's help, Chat with Claude).  If it does not help, ask the person who
+looks after the lab's software.

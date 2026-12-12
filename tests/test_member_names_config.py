@@ -119,6 +119,37 @@ def test_the_pointers_data_folder_names_the_data(store):
     assert layout.classify(member).status == layout.OK
 
 
+def test_paths_written_on_windows_are_followed_on_every_system(store):
+    """A Project is shared between systems: a member file, or a config's
+    data_folder:, written on Windows names its recording with backslashes,
+    which macOS and Linux read as part of a name, so nothing was found."""
+    repaired = run_dir(store, RUN1) / "derived" / "clock-repaired"
+    repaired.mkdir(parents=True)
+    for source in (run_dir(store, RUN1) / "data").iterdir():
+        (repaired / source.name).write_bytes(source.read_bytes())
+    analysis = analysis_dir(store)
+    member = analysis / RUN1
+    member.mkdir()
+    (member / layout.MEMBER_FILENAME).write_text(yaml.safe_dump({
+        "config": config_ref(RUN1).replace("/", "\\"),
+        "data_folder": (f"..\\..\\..\\..\\..\\runs\\{ASSAY}\\2026\\{RUN1}"
+                        "\\derived\\clock-repaired"),
+    }), encoding="utf-8")
+    found = layout.config_location(member)
+    assert not found.problem
+    assert real(found.path) == real(run_dir(store, RUN1) / "tracking_config.yaml")
+    assert real(layout.data_location(member).path) == real(repaired)
+
+    replicate = analysis / "Own"
+    replicate.mkdir()
+    (replicate / "tracking_config.yaml").write_text(yaml.safe_dump(
+        {"data_folder": f"..\\..\\..\\..\\..\\runs\\{ASSAY}\\2026\\{RUN1}\\data",
+         "global": {}}), encoding="utf-8")
+    where = layout.data_location(replicate)
+    assert not where.problem
+    assert real(where.path) == real(run_dir(store, RUN1) / "data")
+
+
 @pytest.mark.parametrize(("case", "says"), [
     ("no key", "names no config"),
     ("missing", "does not exist"),

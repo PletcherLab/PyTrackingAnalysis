@@ -94,8 +94,14 @@ def read_design_csv(path, factors: dict) -> Design:
     """The design in the CSV at *path*, read against the declared *factors*
     (factor → levels). Raises ``ValueError`` with a sentence a person can
     act on, ``OSError`` when the file cannot be read."""
-    with open(path, encoding="utf-8-sig", newline="") as handle:
-        text = handle.read()
+    try:
+        with open(path, encoding="utf-8-sig", newline="") as handle:
+            text = handle.read()
+    except UnicodeDecodeError:
+        ## Excel's "CSV (Comma delimited)" on Windows writes cp1252, as the
+        ## Removal Sheet's reader allows: one 'µ' made the file unreadable.
+        with open(path, encoding="cp1252", newline="") as handle:
+            text = handle.read()
     return parse_design_csv(text, factors)
 
 

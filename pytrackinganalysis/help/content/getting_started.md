@@ -39,3 +39,13 @@ Later, when several sibling Projects sit in one folder, the Hub's **Batch** tile
 On Linux, run `pytrack-install-desktop` once per environment to install launcher entries and an icon for all four apps. Without them each app logs `App info not found for 'pytrack-…'` at startup and shows a generic taskbar icon. Re-run it after moving the project or recreating the virtualenv.
 
 Use the **?** buttons next to controls for topic-specific help. The full help browser opens from the Hub's question-mark button at the right end of the Output / Errors row, after **Clear Errors**, and from the top-bar **Help** button in the other apps.
+
+## On Windows and macOS
+
+- **Close results before running again.** On Windows, close a results file (a `*_Summary.csv` in Excel, a report PDF in a viewer) before you run the analysis again: Windows will not let pyTrack replace a file another program has open, and the run fails with *Permission denied* (the Hub's **Errors** tab names the file).
+- **Folder names every computer can make.** Give Projects and experiment folders names without `< > : " / \ | ? *`, without a trailing dot or space, and not `CON`, `PRN`, `AUX`, `NUL`, `COM1`... or `LPT1`..., so that they open on every computer the lab uses. Windows and macOS ignore case in names, so never let two names differ only in case.
+- **Short paths on Windows.** Windows limits a path to 260 characters unless long paths are turned on. A Project deep inside a long folder, with pyTrack's output names added, can pass that: keep Projects near the top of a drive or share.
+
+## Stuck?
+
+**Stuck? Ask Claude.** Press **Chat with Claude…** at the top of the Lab Hub, choose the folder you are working in, and tell Claude what you were doing and the message you saw, word for word. Claude can read your folder and the lab's help and guides, explain what the message means and what to do next, and do the work with you. It asks before it saves anything, and it never changes anything already filed or writes in the Lab Data Store. A Chat needs Claude Code on the computer, signed in to your own Claude account (see the Lab Hub's help, Chat with Claude). If it does not help, ask the person who looks after the lab's software.

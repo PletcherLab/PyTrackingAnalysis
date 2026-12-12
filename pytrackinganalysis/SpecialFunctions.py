@@ -85,7 +85,7 @@ def stack_summary_files(data_dir='./Data/', output_dir='./'):
                 try:
                     df = pd.read_csv(file_path, keep_default_na=False, na_values=['NaN'])
                     # Add a column to track source file if desired
-                    df['SourceFile'] = os.path.relpath(file_path, data_dir)
+                    df['SourceFile'] = os.path.relpath(file_path, data_dir).replace(os.sep, '/')
                     all_dataframes.append(df)
                     found_files.append(file_path)
                 except Exception as e:
@@ -139,7 +139,7 @@ def stack_summary_facet_files(data_dir='./Data/', output_dir='./'):
                 try:
                     df = pd.read_csv(file_path, keep_default_na=False, na_values=['NaN'])
                     # Add a column to track source file if desired
-                    df['SourceFile'] = os.path.relpath(file_path, data_dir)
+                    df['SourceFile'] = os.path.relpath(file_path, data_dir).replace(os.sep, '/')
                     all_dataframes.append(df)
                     found_files.append(file_path)
                 except Exception as e:

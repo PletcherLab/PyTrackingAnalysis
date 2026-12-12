@@ -312,6 +312,26 @@ def test_filing_never_moves_a_yaml_or_a_removal_sheet(tmp_path):
     assert not (experiment / "data" / "removed_regions.csv").exists()
 
 
+@pytest.mark.parametrize("name", [
+    "Thumbs.db", "ehthumbs.db", "desktop.ini",
+    ## A Mac's folder icon; Windows cannot make a name with a CR in it.
+    pytest.param("Icon\r", marks=pytest.mark.skipif(
+        os.name == "nt", reason="not a name Windows can make"))])
+def test_a_file_the_file_manager_keeps_for_the_folder_stays(tmp_path, name):
+    """Windows Explorer holds Thumbs.db open while it shows the folder, on the
+    lab's share too: moving it into data/extra_files/ failed. It, the folder
+    settings and a Mac's folder icon stay where they are, as a hidden file
+    does, and the recording is filed."""
+    experiment = unfiled(tmp_path / "Rep1")
+    (experiment / name).write_bytes(b"x")
+
+    plan = layout.file_recording(experiment)
+    assert not plan.refused and not plan.skipped
+    assert (experiment / name).is_file()
+    assert not (experiment / "data" / "extra_files").exists()
+    assert layout.classify(experiment).status == layout.OK
+
+
 def test_filing_never_overwrites(tmp_path):
     experiment = unfiled(tmp_path / "Rep1")
     (experiment / "data").mkdir()
@@ -883,5 +903,23 @@ def test_sheet_scoping_holds_on_windows_where_normcase_turns_slashes(monkeypatch
             SheetRow(4, "Other", "Rep1", "T_1", "dead")]
     keep, skip = batch_mod.scope_sheet_rows(
         rows, ["ProjA", "Sept2026\\ProjB"])
+    assert [row.index for row in keep] == [2, 3]
+    assert [row.index for row in skip] == [4]
+
+
+def test_sheet_scoping_ignores_case_on_a_mac(monkeypatch):
+    """A Mac's file system ignores case, as Windows' does, but there
+    os.path.normcase folds nothing: a row's 'sept2026/projb' opens the
+    Member 'Sept2026/ProjB' and must scope in, not be skipped as naming a
+    Project not in the run."""
+    import sys
+
+    from pytrackinganalysis.removals import SheetRow
+
+    monkeypatch.setattr(sys, "platform", "darwin")
+    rows = [SheetRow(2, "proja", "Rep1", "T_1", "dead"),
+            SheetRow(3, "sept2026", "projb/Rep2", "T_2", "escaped"),
+            SheetRow(4, "Other", "Rep1", "T_1", "dead")]
+    keep, skip = batch_mod.scope_sheet_rows(rows, ["ProjA", "Sept2026/ProjB"])
     assert [row.index for row in keep] == [2, 3]
     assert [row.index for row in skip] == [4]

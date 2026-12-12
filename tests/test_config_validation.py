@@ -156,3 +156,30 @@ def test_special_function_wrappers_match_their_arena_targets():
                 f"{name}: default for {param} drifted "
                 f"({wrapper.parameters[param].default!r} vs {spec.default!r})"
             )
+
+
+def test_pooled_summaries_name_their_source_with_forward_slashes(tmp_path, monkeypatch):
+    """SourceFile held os.path.relpath as the system spells it, so a pooled
+    CSV written on Windows named 'Rep1\\Cap_Summary.csv' and one written
+    anywhere else 'Rep1/Cap_Summary.csv'. Windows is stood in for here."""
+    import os
+
+    import pandas as pd
+
+    from pytrackinganalysis import SpecialFunctions
+
+    data = tmp_path / "Data" / "Rep1"
+    data.mkdir(parents=True)
+    pd.DataFrame({"Value": [1]}).to_csv(data / "Cap_Summary.csv", index=False)
+    pd.DataFrame({"Value": [2]}).to_csv(data / "Cap_Summary_Facet.csv", index=False)
+
+    relpath = os.path.relpath
+    monkeypatch.setattr(os, "sep", "\\")
+    monkeypatch.setattr(os.path, "relpath",
+                        lambda path, start: relpath(path, start).replace("/", "\\"))
+    plain = SpecialFunctions.stack_summary_files(str(tmp_path / "Data"), str(tmp_path))
+    facet = SpecialFunctions.stack_summary_facet_files(str(tmp_path / "Data"), str(tmp_path))
+    monkeypatch.undo()
+
+    assert list(pd.read_csv(plain["Cap"])["SourceFile"]) == ["Rep1/Cap_Summary.csv"]
+    assert list(pd.read_csv(facet["Cap"])["SourceFile"]) == ["Rep1/Cap_Summary_Facet.csv"]

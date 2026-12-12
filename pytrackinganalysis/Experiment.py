@@ -659,7 +659,9 @@ class Experiment:
     def _load_config(self) -> dict:
         if not os.path.isfile(self.config_path):
             raise FileNotFoundError(f"Config file not found: {self.config_path}")
-        with open(self.config_path, 'r') as f:
+        ## UTF-8 named: the Config Editor writes UTF-8, and Windows would
+        ## otherwise read the file in its ANSI code page.
+        with open(self.config_path, 'r', encoding='utf-8') as f:
             return yaml.safe_load(f)
 
     def _validate_config(self) -> None:

@@ -310,8 +310,9 @@ def config_warnings(config) -> list[str]:
 
     ``data_folder:`` (ADR-0018): an absolute value works, but not once the
     share is mounted under another letter or path, so a relative one is
-    portable and an absolute one is warned about. A backslash is a separator
-    on Windows only; forward slashes work everywhere.
+    portable and an absolute one is warned about. A backslash is read as a
+    separator on every system here (``layout.resolve_data_folder``), but
+    forward slashes are what every reader takes.
 
     ``about:`` (ADR-0019): a field of the wrong type, an unknown factor kind,
     a title too long for one line of a list, a factor or level this config's
@@ -382,7 +383,8 @@ def _data_folder_warnings(config: dict) -> list[str]:
     if '\\' in value:
         warnings.append(
             f"{DATA_FOLDER_KEY}: {value} contains backslashes. Write forward "
-            "slashes — a backslash is a folder separator on Windows only.")
+            "slashes, which every program reads: pyTrack takes a backslash "
+            "as a separator on every system, but other programs may not.")
     return warnings
 
 

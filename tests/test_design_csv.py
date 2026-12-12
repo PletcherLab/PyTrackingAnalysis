@@ -70,6 +70,14 @@ def test_a_utf8_bom_from_excel_is_read(tmp_path):
     assert design_csv.read_design_csv(path, {}).regions == {"T_0": {"Treatment": "A"}}
 
 
+def test_excels_windows_csv_is_read(tmp_path):
+    """Excel's "CSV (Comma delimited)" on Windows is cp1252, not UTF-8."""
+    path = tmp_path / "design.csv"
+    path.write_bytes("TrackingRegion,Dose\r\nT_0,5 µM\r\n".encode("cp1252"))
+    assert design_csv.read_design_csv(path, {"Dose": ["5 µM"]}).regions \
+        == {"T_0": {"Dose": "5 µM"}}
+
+
 @pytest.mark.parametrize("text, words", [
     ("Treatment\nA\n", "No TrackingRegion column"),
     ("TrackingRegion\nT_0\n", "No treatment"),

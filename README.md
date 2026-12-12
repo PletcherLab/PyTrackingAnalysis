@@ -45,23 +45,49 @@ and `docs/adr/0010`.
 
 ## Installation
 
-Requires Python ≥ 3.13 and [uv](https://docs.astral.sh/uv/).
+In the lab, the **Lab Hub** builds pyTrack's environment and starts it: its
+user guide, chapter 2, "Setting up a computer"
+(`PletcherLabHub/docs/user-guide/2-running-the-lab-hub.md`), gives the whole
+setup. By hand, on Windows, macOS or Linux, you need:
+
+- **git** and **[uv](https://docs.astral.sh/uv/)** (uv brings Python 3.13
+  itself);
+- a **GitHub account with access to the lab's private repositories**: pyTrack
+  needs **pyLabKit**, the lab's shared library, which is private, as are the
+  Lab Hub, pyEggs, pyConEx and LabData;
+- one folder, the **Software Folder**, holding this clone beside pyLabKit's,
+  which must be named exactly `pyLabKit`. Keep it out of any online, synced
+  folder (OneDrive, iCloud Drive, including a Mac's synced Desktop and
+  Documents, Dropbox, Google Drive): syncing makes building and running the
+  apps slow, and can lock or half-sync files. `C:\LabSoftware` on Windows and
+  a `LabSoftware` folder in your home folder on a Mac are good places.
 
 ```bash
+cd LabSoftware                      # the Software Folder
+git clone https://github.com/spletcher1/pyLabKit.git
 git clone https://github.com/spletcher1/PyTrackingAnalysis.git
 cd PyTrackingAnalysis
 uv sync
+uv run pytrack
 ```
 
-`uv sync` creates the virtual environment and installs everything, including
-the `pytrack*` commands below.
+The same commands work in PowerShell on Windows. `uv sync` creates the
+virtual environment in `.venv` and installs everything, pyLabKit included,
+with the `pytrack*` commands below.
 
 On Linux, optionally install launcher/taskbar entries for all four apps
-(Hub, Config Editor, QC Viewer, Plot Editor):
+(Hub, Config Editor, QC Viewer, Plot Editor); this is for Linux only:
 
 ```bash
 uv run pytrack-install-desktop
 ```
+
+**On Windows**, close a results file (a `*_Summary.csv` in Excel, a report
+PDF in a viewer) before you run the analysis again: Windows will not let
+pyTrack replace a file another program has open, and the run fails with
+*Permission denied* (the Hub's **Errors** tab names the file). Give Projects
+and experiment folders names without `< > : " / \ | ? *`, so that they open
+on every computer the lab uses. See the [user guide](doc/guide.md) §2.4.
 
 ## Quick start
 
@@ -107,6 +133,7 @@ about:
   purpose: Whether silencing MBON10 changes the preference for light.
   experimenter: asmith
   sex: [female]
+  genotype: mixed
   factors:
     Genotype:
       kind: genotype
@@ -119,6 +146,9 @@ global:
 
 Every field is optional and no analysis reads any of it: no number, report or
 AI summary depends on it, and anything odd in it is a note, never an error.
+**Genotype** is one genotype from the lab's list (offered when the Lab Hub
+opened pyTrack; otherwise type it), or `mixed` when the design has a Genotype
+factor of two or more levels, as above.
 Fill it in on the Config Editor's **About** tab (the tab it opens on; the factor kinds and what each level means are on **Design**) — `pytrack-config
 /path/to/MyRecording` works on a folder that has no config yet, so a recording
 can be described before any Project exists. A new replicate starts from an
@@ -126,6 +156,15 @@ earlier one's shared part (who ran it, the flies, the protocol, the factors),
 and every writer of the file keeps what it does not edit, including keys a
 catalogue adds. Leave the section out and nothing changes. See the
 [user guide](doc/guide.md) §4.8 and `docs/adr/0019`.
+
+A Project pools its replicates in a **Combined Analysis**, and by default
+treats each experiment (replicate) as a factor: the headline tests have the
+experiment in their model, each measure is tested for a difference between
+the experiments, and where they differ the publication figures are corrected
+to the average experiment and say so. Clear **Treat each experiment as a
+factor** in **Project design…** to pool the flies as measured (it is saved as
+`experiment_factor: false` in `project.yaml`). See the
+[user guide](doc/guide.md) §8.6.
 
 ### Python
 
@@ -156,6 +195,16 @@ Experiment results are written into each replicate's own `analysis/` and
 - In-app help (the **?** buttons) covers the same ground topic by topic —
   including **Removed regions**, which documents declaring a removal, what it
   does to the analysis, and everywhere it is reported.
+
+**Stuck? Ask Claude.** Press **Chat with Claude…** at the top of the Lab Hub,
+choose the folder you are working in, and tell Claude what you were doing and
+the message you saw, word for word. Claude can read your folder and the lab's
+help and guides, explain what the message means and what to do next, and do
+the work with you. It asks before it saves anything, and it never changes
+anything already filed or writes in the Lab Data Store. A Chat needs Claude
+Code on the computer, signed in to your own Claude account (see the Lab Hub's
+help, Chat with Claude). If it does not help, ask the person who looks after
+the lab's software.
 
 ## Tests
 
