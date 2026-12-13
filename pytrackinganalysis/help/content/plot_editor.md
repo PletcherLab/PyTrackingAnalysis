@@ -11,7 +11,7 @@ When nothing can be drawn, the preview says why instead of showing an error. The
 ## What it edits
 
 - **`plot_specs.yaml`** stores Plot Specs and Plot Styles. It is saved automatically about half a second after every edit, before another Project is opened in the same window, and on close, so the Hub's report and **Render publication figures** always see your latest edits. If the file cannot be written (a read-only folder, a Project moved away), the status bar says so.
-- **`figures/*.svg`** and **`figures/*.pdf`** are saved publication outputs.
+- **`figures/*.svg`** and **`figures/*.pdf`** are saved publication outputs. Each has a PNG of the same figure beside it (`figures/*.png`, 300 dpi), which LabData's AI summaries read, since no model reads an SVG.
 
 SVG text stays editable in Illustrator. PDF output embeds fonts.
 

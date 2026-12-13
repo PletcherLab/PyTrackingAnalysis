@@ -1842,6 +1842,7 @@ different `name:` (§3).
 | `analysis/ai_narrative.md` | (Optional) The same narrative as Markdown, with front matter naming the level, model, and replicates. A fixed filename, so `**/ai_narrative.md` finds every narrative in a tree; written and deleted with its `.txt` sibling |
 | `plot_specs.yaml` | Publication-figure Plot Specs + Plot Styles (written by the Plot Editor, which saves every edit within about half a second) |
 | `figures/*.svg` / `*.pdf` | Vector publication figures rendered from the pooled data, corrected to the average experiment where the experiments differ (§8.6) |
+| `figures/*.png` | A PNG of each of those figures, the same figure at 300 dpi, for LabData's AI summaries, since no model reads an SVG |
 | `<project>_report.pdf` | The Project Report: cover with per-replicate status → AI narrative (when present) → pooled publication figures (each captioned **Corrected for the experiment** or **Pooled as measured** when the Project treats each experiment as a factor) → pooled + mixed statistics table (single treatment: the **Tests against indifference** table) → the table **The experiments** → per-replicate summary table. A Markdown copy, `<project>_report.md`, with its figures in `<project>_report_figures/`, is written beside it and shown as a tab in the Hub's output panel |
 
 ---

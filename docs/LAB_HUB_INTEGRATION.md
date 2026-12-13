@@ -355,6 +355,11 @@ Specified in `../labdata_project/specs/SOURCE_FORMATS.md` (sections "pytrackinga
   - the start date, from a date in the folder's name (`2026-11-20` or `20Nov26`; a DTrack
     export records none);
   - a Project's `project.yaml` and results, and each replicate folder's name for its date.
+- **A PNG of each Publication Figure** (2026-12-13): `figures/<plot_id>.png` beside its
+  `.svg` or `.pdf`, the same figure at 300 dpi, written by `pubfigures.save_ggplot` through
+  pyLabKit (`save_figure(..., png_copy=True)`). LabData files it with the Project's
+  results, and its AI summaries are sent it, since no model is sent an SVG (LabData's
+  decision CK). Keep it.
 - **The Experiment as a factor** (2026-12-11, the Lab Hub's
   `docs/PROJECT_REPLICATES_PLAN.md`): `experiment_factor` at the top level of
   `project.yaml`, true when it is absent, set by **Treat each experiment as a factor** in

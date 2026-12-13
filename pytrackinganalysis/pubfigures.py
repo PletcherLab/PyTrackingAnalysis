@@ -807,8 +807,10 @@ def save_ggplot(g, path: str, style: PlotStyle, dpi: int = 300) -> str:
 
     The size comes from the figure's own theme (set by :func:`build_ggplot`),
     which is facet-aware when the style uses a per-facet width. One font is
-    forced onto every text, and text stays live (:mod:`labkit.figures`)."""
-    return str(figures.save_figure(g, path, style, dpi))
+    forced onto every text, and text stays live (:mod:`labkit.figures`). An
+    SVG or PDF gets a PNG of the same figure beside it, at the same dpi, so
+    that LabData's AI summaries, which read no SVG, see it."""
+    return str(figures.save_figure(g, path, style, dpi, png_copy=True))
 
 
 def render_png_bytes(g, style: PlotStyle, dpi: int = 120) -> bytes:
