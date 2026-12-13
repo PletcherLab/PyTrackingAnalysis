@@ -237,6 +237,22 @@ usually with no test failing in this repository.
   their own sessions work there. Write what is needed, and why, under a heading **For the
   Lab Hub** or **For LabData** in your handoff note or changelog entry, and tell Scott.
 
+## How work reaches this repository
+
+The lab's repositories are built by a small team of Claude sessions, led by the Lab Hub's
+session (the Lab Hub's ADR-0014; its `docs/TEAM.md` holds the rules).
+
+- **A worker** may work here: an agent the lead starts for one work package of a plan
+  Scott has okayed. It works in a worktree beside this clone,
+  `../PyTrackingAnalysis.worktrees/<branch>`, on a branch of its own. This repository's instructions
+  come first for it, as for anyone working here; its brief adds the package.
+- **The lead merges** a worker's branch into `alpha_trial` once this repository's whole
+  suite passes, run with its own interpreter by the Lab Hub's `tools/check_all.py`, and
+  then tells Scott. Scott alone pushes.
+- **What this repository needs from the Lab Hub or LabData** goes under **For the Lab
+  Hub** or **For LabData** in a handoff note or changelog entry. The lead or Scott takes
+  it from there.
+
 ## Proposed, not built yet
 
 Build none of these unasked, and avoid choices that would block them.
