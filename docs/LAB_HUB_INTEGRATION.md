@@ -328,8 +328,10 @@ They rely on this behaviour:
     gets its **Fly** and its levels, with **Same flies as the trial before**, **Same
     treatments as the trial before** and **Import design CSV…**. No form removes a DDrop
     fly before the recording is filed: the Wizards say a fly is removed in the analysis.
-  - For a member of an analysis, it opens the run's config through `tracking_member.yaml`,
-    and never writes into that pointer file or the run's folder.
+  - For a member of an analysis, it opens the run's config through `tracking_member.yaml`
+    and saves an edit into that config, the run's own (LabData's decision BZ; `labdata
+    validate` then warns that it changed after the analysis was marked done, check 29). It
+    never writes into the pointer file, and makes no copy.
 - **The main window.** Given a Project's folder, it opens that Project.
   **Initialize existing directory…**, on the **Create/Load** card, makes a Project of an
   analysis folder LabData made, filling in **Directory** from the folder it was opened on.
@@ -390,7 +392,7 @@ Specified in `../labdata_project/specs/SOURCE_FORMATS.md` (sections "pytrackinga
   the run's `removed_regions.yaml`. A clock-repaired copy of a run lives in the run's
   `derived/clock-repaired/`. Nothing pyTrack writes for an analysis goes into a run's
   folder.
-- **Filed by LabData as an analysis of runs** (T26 step 8, on LabData's `claudecode`):
+- **Filed by LabData as an analysis of runs** (T26 step 8):
   `labdata file-project`, and so **Add Package Project...** and an AI submission of kind
   `analysis`, files a Project whose members' `tracking_member.yaml` name runs already filed
   as an analysis of those runs, and files no run again. `config:` and `data_folder:` must
