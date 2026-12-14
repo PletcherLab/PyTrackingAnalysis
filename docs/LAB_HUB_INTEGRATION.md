@@ -271,7 +271,6 @@ Build none of these unasked, and avoid choices that would block them.
 - **API keys** handed over by the Lab Hub, under each provider's own variable name: an app
   reads the environment first, then its own settings.
 - **What LabData still owes the Lab Hub** (`../PletcherLabHub/docs/requests/labdata.md`):
-  - an `analyses` Lookup listing a person's analyses;
   - its version from git, and a `version` Lookup;
   - opening its window on a folder or an analysis.
 
