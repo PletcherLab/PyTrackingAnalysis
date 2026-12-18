@@ -956,8 +956,8 @@ def test_t2_a_full_section_opens_and_shows_every_field(tmp_path, open_editor):
     assert tab.organism.text() == "Drosophila melanogaster"
     assert tab.sex() == "female"
     assert tab.age_at_start.text() == "5-7 days"
-    assert {field: edit.text() for field, edit in tab.protocol_edits.items()} == \
-        FULL["protocol"]
+    assert {field: (edit.toPlainText() if field == "name" else edit.text())
+            for field, edit in tab.protocol_edits.items()} == FULL["protocol"]
     assert tab.notes.toPlainText() == FULL["notes"]
     assert tab.kinds() == {"Genotype": "genotype"}
     assert tab.meanings() == {("Genotype", "Ctrl"): "w1118 > UAS-GtACR1",
@@ -1097,6 +1097,64 @@ def test_t2_blanking_every_field_writes_no_section(tmp_path, open_editor):
     assert KEY not in window._dump_config()
     window._save()
     assert KEY not in read_config(member)
+
+
+def test_t2_the_protocol_is_a_box_of_several_lines_as_tall_as_notes(
+        tmp_path, open_editor):
+    """The Lab Hub's docs/PROTOCOL_BOX_PLAN.md (PB3): the Protocol row is a box
+    a person can write the protocol out in, as tall as Notes, that Tab leaves.
+    Its lines are saved in about.protocol.name, with only the ends trimmed, and
+    are in the box again when the file is opened again."""
+    from PyQt6.QtCore import Qt
+    from PyQt6.QtTest import QTest
+    from PyQt6.QtWidgets import QLineEdit, QPlainTextEdit
+
+    member = recording(tmp_path / "M1", about=full_about())
+    window = open_editor(member)
+    tab = window._about_tab
+    box = tab.protocol_edits["name"]
+
+    assert list(tab.protocol_edits) == ["name", "version", "link"]
+    assert isinstance(box, QPlainTextEdit)
+    assert (box.minimumHeight(), box.maximumHeight()) == \
+        (tab.notes.minimumHeight(), tab.notes.maximumHeight()) == (80, 80)
+    assert box.tabChangesFocus()
+    assert box.placeholderText() == "Such as Valence two-choice"
+    assert all(isinstance(tab.protocol_edits[field], QLineEdit)
+               for field in ("version", "link"))
+    ## A file's one-line protocol opens in the box as it is, and untouched.
+    assert box.toPlainText() == FULL["protocol"]["name"]
+    assert not is_dirty(window)
+
+    box.clear()
+    QTest.keyClicks(box, "  Valence two-choice, 30 min")
+    QTest.keyClick(box, Qt.Key.Key_Return)
+    QTest.keyClicks(box, "Lights off; flies starved 4 h before  ")
+    QTest.keyClick(box, Qt.Key.Key_Return)
+    QTest.keyClick(box, Qt.Key.Key_Tab)                  # moves on: no tab typed
+    written = "Valence two-choice, 30 min\nLights off; flies starved 4 h before"
+    assert "\t" not in box.toPlainText()
+    assert is_dirty(window)
+    window._save()
+
+    protocol = read_config(member)[KEY]["protocol"]
+    assert protocol == {**FULL["protocol"], "name": written}
+    assert not is_dirty(window)
+
+    again = open_editor(member)
+    assert again._about_tab.protocol_edits["name"].toPlainText() == written
+    assert not is_dirty(again)
+
+
+def test_t2_a_protocol_written_as_plain_text_opens_in_the_box(tmp_path, open_editor):
+    member = recording(tmp_path / "M1", about={"protocol": "Valence two-choice"})
+    window = open_editor(member)
+    tab = window._about_tab
+    assert tab.protocol_edits["name"].toPlainText() == "Valence two-choice"
+    assert tab.protocol_edits["version"].text() == ""
+    assert not is_dirty(window)
+    window._save()
+    assert read_config(member)[KEY] == {"protocol": "Valence two-choice"}
 
 
 def test_the_organism_defaults_to_drosophila_melanogaster(tmp_path, open_editor):

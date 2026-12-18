@@ -2435,6 +2435,19 @@ def _fixed_item(text: str) -> QTableWidgetItem:
     return item
 
 
+def _text_of(widget: QLineEdit | QPlainTextEdit) -> str:
+    """What a field of one line, or a box of several, holds."""
+    return widget.toPlainText() if isinstance(widget, QPlainTextEdit) else widget.text()
+
+
+def _show_text(widget: QLineEdit | QPlainTextEdit, text: str) -> None:
+    """Put *text* in a field of one line, or a box of several."""
+    if isinstance(widget, QPlainTextEdit):
+        widget.setPlainText(text)
+    else:
+        widget.setText(text)
+
+
 class AboutTab(QWidget):
     """What the recording is, in the person's own words: the top-level
     ``about:`` section (ADR-0019).
@@ -2608,16 +2621,21 @@ class AboutTab(QWidget):
         # -- Protocol and notes
         protocol = Card("Protocol and notes", Category.LOAD)
         form = _form()
-        self.protocol_edits = {field: QLineEdit()
-                               for field in about_mod.PROTOCOL_FIELDS}
-        self.protocol_edits["name"].setPlaceholderText("Such as Valence two-choice")
+        ## The protocol's name is a box as tall as Notes, so a person can
+        ## write the protocol out; its version and link stay one line.
+        notes_height = 80
+        self.protocol_edits: dict[str, QLineEdit | QPlainTextEdit] = {
+            field: (_notes("Such as Valence two-choice", notes_height)
+                    if field == "name" else QLineEdit())
+            for field in about_mod.PROTOCOL_FIELDS}
         self.protocol_edits["version"].setPlaceholderText("Such as 2")
         self.protocol_edits["link"].setPlaceholderText(
             "Where the protocol is written down")
         form.addRow("Protocol:", self.protocol_edits["name"])
         form.addRow("Version:", self.protocol_edits["version"])
         form.addRow("Link:", self.protocol_edits["link"])
-        self.notes = _notes("Anything else worth knowing about this recording.", 80)
+        self.notes = _notes("Anything else worth knowing about this recording.",
+                            notes_height)
         form.addRow("Notes:", self.notes)
         protocol.add_body(form)
         layout.addWidget(protocol)
@@ -2865,11 +2883,7 @@ class AboutTab(QWidget):
         """Set every widget from :attr:`_base`."""
         section = self._base
         for key, widget in self._text_widgets.items():
-            text = about_mod._text(section.get(key))
-            if isinstance(widget, QPlainTextEdit):
-                widget.setPlainText(text)
-            else:
-                widget.setText(text)
+            _show_text(widget, about_mod._text(section.get(key)))
         ## Filled before load() notes what the form says, so a file that names
         ## no organism (or, opened for a person, no experimenter) still opens
         ## untouched and is written back as it was.
@@ -2920,7 +2934,7 @@ class AboutTab(QWidget):
             protocol = {"name": protocol}
         protocol = protocol if isinstance(protocol, Mapping) else {}
         for field, edit in self.protocol_edits.items():
-            edit.setText(about_mod._text(protocol.get(field)))
+            _show_text(edit, about_mod._text(protocol.get(field)))
 
         notes = about_mod.factor_notes(section)
         self._kinds = {name: body["kind"] for name, body in notes.items()
@@ -2938,8 +2952,7 @@ class AboutTab(QWidget):
         section = {key: copy.deepcopy(value) for key, value in self._base.items()
                    if key not in self._form_keys}
         for key, widget in self._text_widgets.items():
-            section[key] = (widget.toPlainText() if isinstance(widget, QPlainTextEdit)
-                            else widget.text()).strip()
+            section[key] = _text_of(widget).strip()
         section[about_mod.SEX_KEY] = (
             [value for value in [self.sex()] if value] + self._other_sex)
         genotype = " ".join(self._genotype.split())
@@ -2950,7 +2963,8 @@ class AboutTab(QWidget):
         protocol = ({key: copy.deepcopy(value) for key, value in kept.items()
                      if key not in about_mod.PROTOCOL_FIELDS}
                     if isinstance(kept, Mapping) else {})
-        protocol.update({field: edit.text().strip()
+        ## The name's lines are kept, as Notes' are: only its ends are trimmed.
+        protocol.update({field: _text_of(edit).strip()
                          for field, edit in self.protocol_edits.items()})
         section[about_mod.PROTOCOL_KEY] = protocol
         section[about_mod.FACTORS_KEY] = self._factors_section()
