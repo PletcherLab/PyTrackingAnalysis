@@ -56,11 +56,12 @@ Window, Lookup, Job, Handover, Current Person, Lab Data Store, Wizard, Chat) are
   sections, their Projects and results) when a person files a recording or a Project. It
   writes small member files into an analysis folder, which the analysis apps then read.
   Those files are the **data contract** between LabData and each analysis app.
-- **The analysis apps** (pyFLIC, pyTrack, pySurv, pyEggs and pyConEx) never import or
-  call LabData. They reach it only by asking the Lab Hub for one of its Lookups through the
-  Hub Command: since 2026-12-11 pyLabKit asks for the lab's genotypes when an About opens
-  (`genotype-terms`). They must keep working for other labs, with no Lab Hub and no
-  LabData: then the person types the genotype.
+- **The analysis apps** (pyFLIC, pyTrack, pySurv, pyEggs, pyConEx and pySeq) never
+  import or call LabData. They reach it only through the Lab Hub's Hub Command: by asking
+  for one of its Lookups (since 2026-12-11 pyLabKit asks for the lab's genotypes when an
+  About opens, `genotype-terms`) or, for pySeq, by opening one of its Windows (`labhub
+  window`). They must keep working for other labs, with no Lab Hub and no LabData: then
+  the person types the genotype.
 
 ## The hard rules
 
