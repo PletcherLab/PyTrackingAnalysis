@@ -79,14 +79,17 @@ def _is_blank(value: Any) -> bool:
 
 
 def _range_problem(spec: ParamSpec, value: float) -> str:
+    """A number outside its range, in the words the quality filter's own
+    check used before every setting was checked ("min_high_quality must be
+    between 0 and 1"), which the Hub's Validate YAMLs shows."""
     low, high = spec.min, spec.max
     if (low is None or value >= low) and (high is None or value <= high):
         return ""
     if low is not None and high is not None:
-        return f"'{spec.label}' must be between {low:g} and {high:g}"
+        return f"{spec.label} must be between {low:g} and {high:g}"
     if low is not None:
-        return f"'{spec.label}' must be at least {low:g}"
-    return f"'{spec.label}' must be at most {high:g}"
+        return f"{spec.label} must be at least {low:g}"
+    return f"{spec.label} must be at most {high:g}"
 
 
 def _value_problem(spec: ParamSpec, params: dict) -> str:

@@ -7,6 +7,8 @@ whenever any widget fires its edit signal.
 
 from __future__ import annotations
 
+import os
+from pathlib import Path
 from typing import Any
 
 from PyQt6.QtCore import Qt, pyqtSignal
@@ -32,7 +34,7 @@ from PyQt6.QtWidgets import (
 from labkit.ui.icons import icon
 from labkit.ui.theme import Category, category_color
 from .. import ui as _pytrack_ui  # noqa: F401 - pyTrack's choices for the kit
-from .actions import Action, ParamSpec
+from .actions import Action, ParamSpec, load_experiment_path
 
 
 class Inspector(QWidget):
@@ -104,6 +106,10 @@ class Inspector(QWidget):
         # replicate directory names for run_in_experiments' `only`). Without
         # options the widget degrades to a comma-separated line edit.
         self._choices: dict[str, list[str]] = {}
+        # The folder of the config the scripts are saved in: a folder picked
+        # with a path field's browse button is written relative to it (M10).
+        # The window sets it.
+        self._base_folder: Path | None = None
         # param name → field widget for the currently rendered step. Used by
         # _collect_params so we never depend on form-row indexing.
         self._widgets_by_name: dict[str, QWidget] = {}
@@ -139,6 +145,35 @@ class Inspector(QWidget):
         self._choices = {k: list(v) for k, v in values.items()}
         if self._current_index >= 0 and self._current_action is not None:
             self.show_step(self._current_index, self._current_action, self._collect_params())
+
+    def set_base_folder(self, folder) -> None:
+        """The folder of the config the scripts are saved in. A folder
+        picked with a path field's browse button is written relative to it,
+        with ``/``, or as ``.`` for the folder itself, so a script reads the
+        same on every computer and moves with its experiment (M10)."""
+        self._base_folder = Path(folder) if folder else None
+
+    def _browse_start(self, text: str) -> str:
+        """Where the folder dialog opens: where the field's path points."""
+        if self._base_folder is None:
+            return text or "."
+        try:
+            return load_experiment_path(text, self._base_folder)
+        except (OSError, ValueError):
+            # A slot must not raise (PyQt6 ends the program): a path that
+            # cannot be resolved opens the dialog at the config's folder.
+            return str(self._base_folder)
+
+    def _written_path(self, chosen: str) -> str:
+        """*chosen*, as the field stores it: relative to the config's folder."""
+        if self._base_folder is None:
+            return chosen
+        try:
+            relative = os.path.relpath(chosen, str(self._base_folder))
+        except ValueError:
+            # Another drive on Windows: no relative path reaches it.
+            return Path(chosen).as_posix()
+        return Path(relative).as_posix()
 
     def clear(self) -> None:
         self._current_index = -1
@@ -291,9 +326,10 @@ class Inspector(QWidget):
             browse = QPushButton("…")
             browse.setFixedWidth(30)
             def _pick() -> None:
-                chosen = QFileDialog.getExistingDirectory(self, "Choose directory", edit.text() or ".")
+                chosen = QFileDialog.getExistingDirectory(
+                    self, "Choose directory", self._browse_start(edit.text()))
                 if chosen:
-                    edit.setText(chosen)
+                    edit.setText(self._written_path(chosen))
             browse.clicked.connect(_pick)
             row.addWidget(browse)
             return w

@@ -34,7 +34,7 @@ from pytrackinganalysis.script_editor.runner import (  # noqa: E402
 )
 from test_ddrop import write_ddrop_recording  # noqa: E402
 from test_experiment_integration import write_project  # noqa: E402
-from test_project import _make_project  # noqa: E402
+from test_project import _make_project, qapp  # noqa: E402,F401  (fixture reuse)
 from test_project_scripts import _FakeProject  # noqa: E402
 
 
@@ -652,3 +652,110 @@ def test_c7_validate_design_hands_later_steps_the_project_it_checked(tmp_path):
     pa._exec_validate_design({}, ctx)
     assert ctx.project is not before
     assert ctx.project.project_directory == before.project_directory
+
+
+# ---------------------------------------------------------------------------
+# The Script Editor's side: M6 (c, d) at its save gate, M4's note, M10's
+# browse button
+# ---------------------------------------------------------------------------
+
+@pytest.fixture
+def editor_dialogs(monkeypatch):
+    """The Script Editor's message boxes, recorded instead of shown."""
+    from pytrackinganalysis.script_editor import window as win
+
+    seen = {"information": [], "warning": [], "critical": []}
+    for kind in seen:
+        monkeypatch.setattr(
+            win.QMessageBox, kind,
+            lambda *args, _kind=kind, **kwargs: seen[_kind].append(args))
+    return seen
+
+
+def _editor_on(path):
+    from pytrackinganalysis.script_editor.window import ScriptEditorWindow
+
+    return ScriptEditorWindow(str(path))
+
+
+def test_m6_the_editor_will_not_save_two_scripts_of_one_name_or_one_with_no_steps(
+        qapp, tmp_path, editor_dialogs):
+    path = tmp_path / "tracking_config.yaml"
+    path.write_text(yaml.safe_dump({
+        "global": {"tracking_type": "TRACKER"},
+        "scripts": [_script(_step("run_qc"), name="nightly"),
+                    _script(_step("summarize"), name="nightly"),
+                    _script(name="empty")],
+    }, sort_keys=False), encoding="utf-8")
+    original = path.read_text(encoding="utf-8")
+    window = _editor_on(path)
+    try:
+        errors = window.script_validation_errors()
+        assert any("'nightly'" in e and "2" in e for e in errors), errors
+        assert any("'empty'" in e and "no steps" in e for e in errors), errors
+        window._save()
+        assert editor_dialogs["warning"] and not editor_dialogs["information"]
+        assert path.read_text(encoding="utf-8") == original
+    finally:
+        window.close()
+
+
+def test_m4_the_editor_says_when_a_save_rewrote_the_whole_file(
+        qapp, tmp_path, editor_dialogs):
+    path = tmp_path / "tracking_config.yaml"
+    path.write_text("global:\n  tracking_type: TRACKER\n"
+                    "scripts: &shared\n- name: old\n  steps:\n  - action: run_qc\n"
+                    "experiment_scripts: *shared\n# a comment\n",
+                    encoding="utf-8")
+    window = _editor_on(path)
+    try:
+        assert window._save()
+        (_parent, _title, text), = [args[:3] for args in editor_dialogs["information"]]
+        assert "comment" in text
+    finally:
+        window.close()
+
+
+def test_m10_the_browse_button_writes_a_path_relative_to_the_config(
+        qapp, tmp_path, monkeypatch):
+    from PyQt6.QtWidgets import QFileDialog, QLineEdit, QPushButton
+
+    from pytrackinganalysis.script_editor.inspector import Inspector
+
+    here = tmp_path / "Rep1"
+    there = tmp_path / "Rep2"
+    here.mkdir()
+    there.mkdir()
+    started: list[str] = []
+    picked = {"folder": str(there)}
+    monkeypatch.setattr(QFileDialog, "getExistingDirectory",
+                        lambda *args: (started.append(args[2]), picked["folder"])[1])
+    inspector = Inspector()
+    inspector.set_base_folder(here)
+    inspector.show_step(0, actions.ACTIONS["load_experiment"], {"path": ""})
+    field = inspector._widgets_by_name["path"]
+    edit = field.findChild(QLineEdit, "pathField")
+    browse = field.findChild(QPushButton)
+
+    browse.click()
+    assert edit.text() == "../Rep2"
+    assert Path(started[-1]) == here           # a blank path is the folder itself
+
+    browse.click()                             # starts where the path points
+    assert Path(started[-1]).resolve() == there.resolve()
+
+    picked["folder"] = str(here)
+    browse.click()
+    assert edit.text() == "."
+    inspector.deleteLater()
+
+
+def test_m10_the_editor_tells_the_inspector_its_configs_folder(qapp, tmp_path):
+    path = tmp_path / "tracking_config.yaml"
+    path.write_text(yaml.safe_dump({"global": {"tracking_type": "TRACKER"}}),
+                    encoding="utf-8")
+    window = _editor_on(path)
+    try:
+        assert Path(window._inspector._base_folder) == tmp_path.resolve()
+    finally:
+        window.close()

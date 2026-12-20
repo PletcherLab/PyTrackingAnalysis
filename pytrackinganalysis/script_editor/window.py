@@ -47,7 +47,7 @@ from .canvas import Canvas
 from .inspector import Inspector
 from .palette import Palette
 from .preview import Preview
-from .runner import load_scripts, save_scripts
+from .runner import load_scripts, save_scripts, script_list_issues
 
 
 def global_block(path: str | Path) -> dict:
@@ -355,6 +355,9 @@ class ScriptEditorWindow(QMainWindow):
             except OSError:
                 pass
         self._inspector.set_choices(choices)
+        # A folder picked with a path field's browse button is written
+        # relative to the config's own folder (M10).
+        self._inspector.set_base_folder(self._config_path.parent)
 
         # The canvas warning triangles were painted before the tracking type
         # was known; repaint them so they agree with the inspector banner and
@@ -386,6 +389,9 @@ class ScriptEditorWindow(QMainWindow):
                 for i, err in validator(steps, experiment_type=exp_type):
                     errors.append(
                         f"{section['label']}: {name} — step {i + 1}: {err}")
+            # Two scripts of one name, or a script with no steps (M6).
+            errors.extend(f"{section['label']}: {issue}"
+                          for issue in script_list_issues(section["scripts"]))
         return errors
 
     def _save(self) -> bool:
@@ -400,17 +406,23 @@ class ScriptEditorWindow(QMainWindow):
                 "The scripts were not saved:\n\n  • " + "\n  • ".join(errors),
             )
             return False
+        notes: list[str] = []
         try:
             for section in self._sections:
-                save_scripts(self._config_path, section["scripts"],
-                             key=section["key"])
+                note = save_scripts(self._config_path, section["scripts"],
+                                    key=section["key"])
+                if note:
+                    notes.append(note)
         except Exception as err:  # noqa: BLE001
             QMessageBox.critical(self, "Save failed", str(err))
             return False
         self._dirty = False
         self._update_dirty_indicator()
         self.scriptsSaved.emit(str(self._config_path))
-        QMessageBox.information(self, "Saved", f"Scripts saved to {self._config_path}")
+        # The file's comments are gone when it had to be written whole (M4).
+        QMessageBox.information(
+            self, "Saved",
+            "\n\n".join([f"Scripts saved to {self._config_path}", *notes]))
         return True
 
     # ==================================================================
