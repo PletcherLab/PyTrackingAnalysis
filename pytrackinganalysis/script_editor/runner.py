@@ -8,15 +8,28 @@ surface them in the OutputLog.
 
 from __future__ import annotations
 
+import logging
 import re
 from pathlib import Path
 from typing import Any, Callable
 
-from .actions import ACTIONS, RunContext, validation_issues
+from .actions import ACTIONS, RunContext, step_params, validation_issues
+
+logger = logging.getLogger(__name__)
 
 
 class ScriptError(RuntimeError):
     """Raised when a script cannot execute (unknown action or bad params)."""
+
+
+def _tracking_type(exp: Any) -> str | None:
+    """The tracking type's name of *exp*, or ``None`` when it is not known."""
+    if exp is None:
+        return None
+    try:
+        return exp.parameters.get_tracking_type().name
+    except Exception:  # noqa: BLE001
+        return None
 
 
 def run_script(
@@ -24,7 +37,7 @@ def run_script(
     *,
     project_dir: str | Path,
     log_cb: Callable[[str], None],
-    figure_cb: Callable[[str, Any], None],
+    figure_cb: Callable[[str, Any], None] | None = None,
     exp: Any = None,
 ) -> RunContext:
     """Execute *script* and return the updated :class:`RunContext`.
@@ -34,38 +47,93 @@ def run_script(
     script
         ``{"name": str, "steps": [{"action": str, "params": {...}}, ...]}``.
     project_dir
-        Default location for ``load_experiment`` steps that use ``path: "."``.
+        The experiment's folder: where a ``load_experiment`` step with
+        ``path: "."`` loads from, and what a relative path is read from.
     log_cb, figure_cb
         Callbacks for text output and matplotlib figures, typically
-        ``OutputLog.append_line`` and ``PlotDock.add_figure``.
+        ``OutputLog.append_line`` and ``PlotDock.add_figure``. With no
+        *figure_cb* nobody is watching, and a plot step saves its figure into
+        the experiment's ``analysis/`` and closes it.
     exp
         Optional pre-loaded Experiment (avoids re-reading data when the
         script doesn't start with ``load_experiment``).
+
+    Every step is checked before any runs. A step that does not apply to the
+    experiment's tracking type (a two-choice plot on a single-arena
+    recording) is skipped with a line in the log (decision 3 of the Lab
+    Hub's batch plan). What a filter step leaves out lasts until the script
+    ends: the experiment handed in is whole again afterwards.
     """
     steps = script.get("steps", [])
     if not steps:
         raise ScriptError("Script has no steps")
+    if not isinstance(steps, list):
+        raise ScriptError(f"'steps:' must be a list of steps, not "
+                          f"{type(steps).__name__}")
 
     # Pre-flight validation against the currently-loaded experiment type if any.
-    exp_type = None
-    if exp is not None:
-        try:
-            exp_type = exp.parameters.get_tracking_type().name
-        except Exception:  # noqa: BLE001
-            exp_type = None
-    issues = validation_issues(steps, experiment_type=exp_type)
+    issues = validation_issues(steps, experiment_type=_tracking_type(exp))
     if issues:
         lines = [f"Step {i+1}: {err}" for i, err in issues]
         raise ScriptError("Script validation failed:\n" + "\n".join(lines))
 
     ctx = RunContext(project_dir=Path(project_dir), exp=exp, log=log_cb, figure=figure_cb)
-    for i, step in enumerate(steps):
-        key = step.get("action", "")
-        action = ACTIONS[key]
-        ctx.log(f"── Step {i+1}/{len(steps)}: {action.title}")
-        action.execute(step.get("params", {}), ctx)
+    try:
+        for i, step in enumerate(steps):
+            action = ACTIONS[step.get("action", "")]
+            header = f"── Step {i+1}/{len(steps)}: {action.title}"
+            tracking_type = _tracking_type(ctx.exp)
+            if not action.applies_to(tracking_type):
+                ctx.log(f"{header} — skipped: it does not apply to a "
+                        f"{tracking_type} experiment.")
+                continue
+            ctx.log(header)
+            params = step_params(step)
+            for name in action.retired_params:
+                if name in params:
+                    ctx.log(f"Note: '{name}' is no longer a setting of "
+                            f"{action.title}; it is ignored.")
+            action.execute(params, ctx)
+    finally:
+        _lift_filters(ctx)
     ctx.log("✓ Script complete.")
     return ctx
+
+
+def _lift_filters(ctx: RunContext) -> None:
+    """Undo what this run's filter steps left out: a filter lasts for its
+    script, not for every button pressed after it (decision 13)."""
+    for exp in ctx.filtered:
+        exp.clear_script_filters()
+    if ctx.filtered:
+        ctx.log("The script's filters are lifted: the experiment is whole again.")
+    ctx.filtered.clear()
+
+
+def script_list_issues(scripts: list) -> list[str]:
+    """What must not be saved in one ``scripts:`` block (decision 3 of the
+    Lab Hub's batch plan): a script with no name, two scripts with one name
+    (a run finds a script by its name, so it could never tell them apart),
+    and a script with no steps. The Script Editor checks every block with
+    this before it saves; each step's own problems are the validators'.
+    """
+    issues: list[str] = []
+    seen: dict[str, int] = {}
+    for script in scripts:
+        name = str(script.get("name") or "").strip() if isinstance(script, dict) else ""
+        if not name:
+            issues.append("A script has no name: give it one.")
+        else:
+            seen[name] = seen.get(name, 0) + 1
+        steps = script.get("steps") if isinstance(script, dict) else None
+        if not steps:
+            issues.append(f"Script {name or '(no name)'!r} has no steps: add a "
+                          "step, or delete the script.")
+    for name, count in seen.items():
+        if count > 1:
+            issues.append(f"{count} scripts are named {name!r}: rename all but "
+                          "one, since a run finds a script by its name.")
+    return issues
 
 
 def _sanitise_scripts(raw: Any) -> list[dict]:
@@ -187,12 +255,24 @@ def _splice_scripts_block(text: str, scripts: list[dict],
 
     # The block runs until the next line that starts a new top-level construct.
     # PyYAML writes sequence items under a mapping key without indentation, so
-    # a leading "-" continues the block; a column-0 comment ends it (comments
-    # there belong to whatever follows).
+    # a leading "-" continues the block. A column-0 comment belongs to what
+    # follows it: to the block when the block goes on after it (a comment
+    # between two scripts), and otherwise to the next section, which it then
+    # starts. Ending the block at every such comment left the scripts after
+    # it behind, the round-trip check failed, and the whole file was dumped
+    # again without a comment.
+    def continues(ln: str) -> bool:
+        return not ln.strip() or ln[0].isspace() or ln.startswith("-")
+
     end = start + 1
     while end < len(lines):
         ln = lines[end]
-        if ln.strip() and not (ln[0].isspace() or ln.startswith("-")):
+        if ln.startswith("#"):
+            after = next((later for later in lines[end + 1:]
+                          if later.strip() and not later.startswith("#")), "")
+            if not (after and continues(after)):
+                break
+        elif not continues(ln):
             break
         end += 1
     block_lines = _dump_scripts_block(scripts, key).splitlines() if scripts else []
@@ -206,7 +286,7 @@ def _splice_scripts_block(text: str, scripts: list[dict],
 
 
 def save_scripts(yaml_path: str | Path, scripts: list[dict],
-                 key: str = "scripts") -> None:
+                 key: str = "scripts") -> str | None:
     """Overwrite the script list under *key* in a yaml file.
 
     The write is atomic (temp file + ``os.replace``) so an interruption can
@@ -214,6 +294,10 @@ def save_scripts(yaml_path: str | Path, scripts: list[dict],
     block is touched so surrounding comments survive.  If the surgical splice
     does not reproduce exactly the document we intend, we fall back to a full
     ``yaml.safe_dump`` — correct content beats preserved comments.
+
+    Returns ``None``, or, when the whole file had to be written again, a
+    sentence saying so for the person who saved, since the file's comments
+    and layout are then gone.
     """
     import yaml
 
@@ -237,9 +321,16 @@ def save_scripts(yaml_path: str | Path, scripts: list[dict],
         spliced_ok = (yaml.safe_load(text) or {}) == expected
     except yaml.YAMLError:
         spliced_ok = False
+    note = None
     if not spliced_ok:
         text = yaml.safe_dump(
             expected, default_flow_style=False, sort_keys=False, allow_unicode=True,
         )
+        if original.strip():
+            note = (f"{p.name} had to be written again as a whole: its "
+                    f"'{key}:' block could not be replaced on its own, so the "
+                    "file's comments and layout were not kept.")
+            logger.warning(note)
 
     atomic_write_text(p, lambda f: f.write(text))
+    return note
