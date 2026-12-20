@@ -2416,7 +2416,7 @@ RUN_TOOLTIP = (
 #: (pixels), so the two tables match.
 ROW_HEIGHT = 34
 
-#: Sex is one of three, or none (labdata's rule, ``biology.sex``): ``mixed``
+#: Sex is one of the shared module's choices or mixed, or none (labdata's rule, ``biology.sex``): ``mixed``
 #: is added to the shared module's choices (``about.SEX_CHOICES``), which
 #: keeps any word a file holds. ``[female, male]`` reads as mixed.
 MIXED_SEX = "mixed"
@@ -2424,6 +2424,8 @@ SEX_OPTIONS: tuple[str, ...] = (*about_mod.SEX_CHOICES, MIXED_SEX)
 SEX_TOOLTIPS = {
     "female": "Every fly in the recording is female.",
     "male": "Every fly in the recording is male.",
+    "hermaphrodite": "Every animal in the recording is a hermaphrodite, as "
+                     "C. elegans usually is.",
     MIXED_SEX: "More than one sex in this recording: a factor of kind sex says "
                "which flies are which. Saved as the word 'mixed'.",
 }
@@ -2687,7 +2689,7 @@ class AboutTab(QWidget):
         self._show_other_sex()
 
     def sex(self) -> str:
-        """The chosen sex (female, male or mixed), or ``""``."""
+        """The chosen sex (female, male, hermaphrodite or mixed), or ``""``."""
         return next((v for v, b in self.sex_buttons.items() if b.isChecked()), "")
 
     def _show_other_sex(self) -> None:

@@ -1378,7 +1378,7 @@ def test_what_the_tab_never_showed_is_kept_when_another_field_is_edited(
 
 
 def test_other_values_the_form_has_no_widget_for_are_kept(tmp_path, open_editor):
-    section = {"sex": ["Female", "hermaphrodite"],
+    section = {"sex": ["Female", "mated"],
                "protocol": {"name": "P", "x_doi": "10.1/x"},
                "factors": {"Genotype": {"kind": "strain"}}}
     member = recording(tmp_path / "M1", about=section)
@@ -1386,13 +1386,13 @@ def test_other_values_the_form_has_no_widget_for_are_kept(tmp_path, open_editor)
     tab = window._about_tab
 
     assert tab.sex() == "female"
-    assert "hermaphrodite" in tab.other_sex_label.text()
+    assert "mated" in tab.other_sex_label.text()
     assert tab.kinds() == {"Genotype": "strain"}             # shown as the file has it
     tab.sex_buttons["male"].setChecked(True)      # one of three: replaces female
 
     assert window._dump_config()[KEY] == {
         "organism": FLY["organism"],          # a factor of kind strain: not a Genotype factor
-        "sex": ["male", "hermaphrodite"],
+        "sex": ["male", "mated"],
         "protocol": {"name": "P", "x_doi": "10.1/x"},
         "factors": {"Genotype": {"kind": "strain"}}}
 
