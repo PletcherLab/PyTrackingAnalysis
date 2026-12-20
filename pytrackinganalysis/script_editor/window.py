@@ -1,18 +1,24 @@
 """ScriptEditorWindow — assembles palette / canvas / inspector / preview.
 
-Launched non-modally from the Config Editor.  Scripts are stored under
-the ``scripts:`` key of the surrounding ``tracking_config.yaml``.  Each
-script has ``{name, steps:[{action, params}, ...]}``.
+Opened non-modally, on one file, from two places:
+
+- the Config Editor's scripts icon, on a ``tracking_config.yaml``: its
+  Experiment Scripts, under ``scripts:``;
+- the Hub's **Edit scripts…**, on a Project's ``project.yaml``: its Project
+  Scripts under ``scripts:`` and the Experiment Scripts it holds for every
+  replicate under ``experiment_scripts:`` (ADR-0006), one level at a time.
+
+Each script has ``{name, steps:[{action, params}, ...]}``. Save writes only
+those blocks back, keeping the rest of the file; closing or Reload asks first
+when the scripts on show differ from the file.
 """
 
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any
 
 import yaml
 from PyQt6.QtCore import QSize, pyqtSignal
-from PyQt6.QtGui import QAction
 from PyQt6.QtWidgets import (
     QApplication,
     QComboBox,
@@ -22,7 +28,6 @@ from PyQt6.QtWidgets import (
     QLabel,
     QMainWindow,
     QMessageBox,
-    QPushButton,
     QSplitter,
     QToolButton,
     QVBoxLayout,
@@ -45,8 +50,44 @@ from .preview import Preview
 from .runner import load_scripts, save_scripts
 
 
+def global_block(path: str | Path) -> dict:
+    """The block that describes the experiments a file's scripts run on: a
+    ``tracking_config.yaml``'s ``global:``, or the ``global:`` of a
+    ``project.yaml``'s design. ``{}`` when the file cannot be read."""
+    path = Path(path)
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = yaml.safe_load(f) or {}
+    except Exception:  # noqa: BLE001
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    if path.name == "project.yaml":
+        data = data.get("design") or {}
+        if not isinstance(data, dict):
+            return {}
+    block = data.get("global") or {}
+    return block if isinstance(block, dict) else {}
+
+
+def tracking_type_of(block: dict) -> str | None:
+    """The tracking type an Experiment Script is checked against, from a
+    :func:`global_block`: its ``tracking_type``, else the one its Experiment
+    Type resolves to, else None (the check then leaves the type alone)."""
+    tt = block.get("tracking_type")
+    if tt is None and block.get("experiment_type"):
+        try:
+            from .. import experiment_types as _et
+            tt = _et.get_experiment_type(
+                block["experiment_type"]).resolve_tracking_type(block).name
+        except Exception:  # noqa: BLE001
+            tt = None
+    return str(tt).strip().upper() if tt else None
+
+
 class ScriptEditorWindow(QMainWindow):
-    """Visual editor for ``scripts:`` embedded in a tracking_config.yaml."""
+    """Visual editor for the scripts a ``tracking_config.yaml`` or a
+    ``project.yaml`` holds (see the module's docstring)."""
 
     scriptsSaved = pyqtSignal(str)
 
@@ -222,7 +263,7 @@ class ScriptEditorWindow(QMainWindow):
         self._btn_save = ActionButton("Save", Category.LOAD, icon_name="save", primary=True)
         self._btn_save.clicked.connect(self._save)
         self._btn_reload = ActionButton("Reload", Category.TOOLS, icon_name="clear")
-        self._btn_reload.clicked.connect(self._load_from_disk)
+        self._btn_reload.clicked.connect(self._reload)
         btns.addStretch(1)
         btns.addWidget(self._btn_reload)
         btns.addWidget(self._btn_save)
@@ -286,16 +327,7 @@ class ScriptEditorWindow(QMainWindow):
         # Restrict the experiment-level palette + validation to the tracking
         # type: from global: (tracking_config.yaml) or the project design.
         cfg = self._read_global_config()
-        tt = cfg.get("tracking_type")
-        if tt is None and cfg.get("experiment_type"):
-            try:
-                from .. import experiment_types as _et
-                tt = _et.get_experiment_type(
-                    cfg["experiment_type"]).resolve_tracking_type(cfg).name
-            except Exception:  # noqa: BLE001
-                tt = None
-        exp_type = str(tt).strip().upper() if tt else None
-        self._experiment_type = exp_type
+        self._experiment_type = tracking_type_of(cfg)
         self._apply_section()
         ## After, not before: loading steps into the canvas emits
         ## stepsChanged, which would otherwise mark a fresh load dirty.
@@ -332,14 +364,7 @@ class ScriptEditorWindow(QMainWindow):
     def _read_global_config(self) -> dict:
         """The ``global:`` block (tracking_config.yaml), or the design's
         global block (project.yaml), or ``{}``."""
-        try:
-            with open(self._config_path, encoding="utf-8") as f:
-                data = yaml.safe_load(f) or {}
-        except Exception:  # noqa: BLE001
-            return {}
-        if self._config_path.name == "project.yaml":
-            return (data.get("design") or {}).get("global") or {}
-        return data.get("global") or {}
+        return global_block(self._config_path)
 
     def script_validation_errors(self) -> list[str]:
         """Human-readable problems across *every* script, not just the visible one.
@@ -363,7 +388,8 @@ class ScriptEditorWindow(QMainWindow):
                         f"{section['label']}: {name} — step {i + 1}: {err}")
         return errors
 
-    def _save(self) -> None:
+    def _save(self) -> bool:
+        """Write every script back; True when they were written."""
         errors = self.script_validation_errors()
         if errors:
             # Writing anyway hands the runner a recipe it will refuse to run,
@@ -373,18 +399,93 @@ class ScriptEditorWindow(QMainWindow):
                 "Fix these steps first",
                 "The scripts were not saved:\n\n  • " + "\n  • ".join(errors),
             )
-            return
+            return False
         try:
             for section in self._sections:
                 save_scripts(self._config_path, section["scripts"],
                              key=section["key"])
         except Exception as err:  # noqa: BLE001
             QMessageBox.critical(self, "Save failed", str(err))
-            return
+            return False
         self._dirty = False
         self._update_dirty_indicator()
         self.scriptsSaved.emit(str(self._config_path))
         QMessageBox.information(self, "Saved", f"Scripts saved to {self._config_path}")
+        return True
+
+    # ==================================================================
+    # Unsaved work: asked about before it is dropped
+    # ==================================================================
+
+    def has_unsaved_changes(self) -> bool:
+        """True when the scripts on show differ from those in the file.
+
+        The dirty flag alone says only that something was touched: work put
+        back as it was, or saved by other means, is not unsaved. A file that
+        can no longer be read counts as different, so its work is asked about.
+        """
+        if not self._dirty:
+            return False
+        self._sync_canvas_to_scripts()
+        for section in self._sections:
+            try:
+                on_disk = load_scripts(self._config_path, key=section["key"])
+            except Exception:  # noqa: BLE001
+                return True
+            for script in on_disk:
+                script.setdefault("name", "Untitled")
+                script.setdefault("steps", [])
+            if on_disk != section["scripts"]:
+                return True
+        return False
+
+    def _settle_unsaved_on_close(self) -> bool:
+        """Save, drop or keep unsaved scripts before the window closes. False
+        when the person would rather stay."""
+        if not self.has_unsaved_changes():
+            return True
+        buttons = QMessageBox.StandardButton
+        answer = QMessageBox.question(
+            self, "Unsaved scripts",
+            f"The scripts in {self._config_path.name} were changed and not "
+            "saved. Save them?",
+            buttons.Save | buttons.Discard | buttons.Cancel, buttons.Save)
+        if answer == buttons.Save:
+            return self._save()
+        if answer != buttons.Discard:
+            return False
+        ## The Config Editor shows this window again on its next press: it
+        ## must come back showing the file, not the work just dropped. Never
+        ## raised out of a close: a file that no longer reads is the next
+        ## opening's to report.
+        try:
+            self._load_from_disk()
+        except Exception:  # noqa: BLE001
+            pass
+        return True
+
+    def _reload(self) -> None:
+        """Read the file again, after asking when that drops unsaved work."""
+        if self.has_unsaved_changes():
+            buttons = QMessageBox.StandardButton
+            answer = QMessageBox.question(
+                self, "Reload",
+                f"The scripts in {self._config_path.name} were changed and "
+                "not saved. Reload reads the file again and drops those "
+                "changes.",
+                buttons.Discard | buttons.Cancel, buttons.Cancel)
+            if answer != buttons.Discard:
+                return
+        try:
+            self._load_from_disk()
+        except Exception as err:  # noqa: BLE001 — said, never raised in a slot
+            QMessageBox.critical(self, "Reload failed", str(err))
+
+    def closeEvent(self, event) -> None:  # noqa: N802 — Qt API
+        if not self._settle_unsaved_on_close():
+            event.ignore()
+            return
+        super().closeEvent(event)
 
     # ==================================================================
     # Script switcher
@@ -402,8 +503,14 @@ class ScriptEditorWindow(QMainWindow):
     def _on_script_changed(self, idx: int) -> None:
         if idx < 0 or idx == self._active_idx:
             return
+        self._sync_canvas_to_scripts()
+        was_dirty = self._dirty
         self._active_idx = idx
         self._load_active_script_into_canvas()
+        ## Choosing another script only changes what is shown: loading its
+        ## steps into the canvas must not mark the file as edited.
+        self._dirty = was_dirty
+        self._update_dirty_indicator()
 
     def _new_script(self) -> None:
         name, ok = QInputDialog.getText(self, "New script", "Name:")

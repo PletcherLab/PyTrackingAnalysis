@@ -6,8 +6,9 @@
 Wraps the form-based tab widgets (:mod:`._config_tabs`) in a pyflic-style
 chrome: :class:`TopBar` with Open/Save/Save-As and a theme toggle, a path
 bar with an amber dirty indicator, and a five-tab :class:`QTabWidget` hosted
-inside a :class:`Card`.  The Script Editor (Phase 4) opens from the toolbar
-as a non-modal child window.
+inside a :class:`Card`.  The Script Editor opens from the toolbar as a
+non-modal child window, one at a time; closing this window asks it first
+about scripts changed and not saved.
 
 The first tab, About, edits the optional ``about:`` section — what the
 recording is, which no analysis reads (ADR-0019).  It is also why
@@ -250,7 +251,7 @@ class ConfigEditorWindow(QMainWindow):
         btn_script.setIcon(icon("scripts", category=Category.SCRIPTS))
         btn_script.setIconSize(QSize(18, 18))
         btn_script.setAutoRaise(True)
-        btn_script.setToolTip("Open Script Editor (Phase 4)")
+        btn_script.setToolTip("Open the Script Editor")
         btn_script.clicked.connect(self._launch_script_editor)
         self._top_bar.add_right(btn_script)
 
@@ -1040,7 +1041,7 @@ class ConfigEditorWindow(QMainWindow):
             QMessageBox.information(
                 self,
                 "Script Editor",
-                f"Script Editor is still under development (Phase 4).\n\n{err}",
+                f"The Script Editor could not be loaded:\n\n{err}",
             )
             return
 
@@ -1064,6 +1065,20 @@ class ConfigEditorWindow(QMainWindow):
 
     def _forget_script_editor(self, *_args) -> None:
         self._script_editor = None
+
+    def closeEvent(self, event) -> None:  # noqa: N802 — Qt API
+        """The Script Editor is this window's child and goes with it: ask it
+        first, so scripts changed and not saved are never dropped unasked."""
+        editor = self._script_editor
+        if editor is not None:
+            try:
+                settled = not editor.isVisible() or editor.close()
+            except RuntimeError:  # its C++ side is already gone
+                settled = True
+            if not settled:
+                event.ignore()
+                return
+        super().closeEvent(event)
 
     # Top-level sections this window renders and therefore owns; everything
     # else in the document belongs to whoever wrote it.

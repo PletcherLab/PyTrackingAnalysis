@@ -26,8 +26,9 @@ Nothing marks a Batch — being one is structural, and a `batch.yaml` at its
 root appears only once batch-level scripting is authored, because unlike a
 Project a Batch has no authority to declare. A Batch Run executes one
 **designated Project Script** in every Project (continue-on-error,
-per-Project log prefixes; default: the Report Pipeline, so zero authoring
-means "Create report on every Project"). `batch.yaml` holds that
+per-Project log prefixes; default: each Project's own `batch` script, seeded
+with the Report Pipeline's steps, so zero authoring means "Create report on
+every Project"). `batch.yaml` holds that
 designation (`script:`) and a
 central `project_scripts:` section — one recipe serving every Project without
 being copied, the `experiment_scripts:` idea one level up.

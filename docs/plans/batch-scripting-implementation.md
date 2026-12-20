@@ -1,9 +1,15 @@
 # Batch + scripting implementation plan (merged)
 
+**Shipped; kept for its history (2026-12-20).** Lanes 1 and 2 were built on
+2026-08-21 and Lane 3 was cancelled on 2026-08-24, as the status below says.
+Nothing here is still to do. Some of it has since changed: a Batch Run's
+default is each Project's own `batch` script, not the built-in Report
+Pipeline (ADR-0009's amendment). The decisions live in the ADRs and
+CONTEXT.md; the work on batch and scripts that continues is the Lab Hub's
+`docs/BATCH_SCRIPTING_PLAN.md`.
+
 Working plan merging the 2026-08-21 grilling session (decisions in
-CONTEXT.md and ADR-0009) with the sibling session's completed work. Delete
-once shipped. Decisions live in the ADRs; this file is only the remaining
-work.
+CONTEXT.md and ADR-0009) with the sibling session's completed work.
 
 **STATUS 2026-08-21: Lanes 1 and 2 are IMPLEMENTED and green (full suite:
 452 passed).** New code: `pytrackinganalysis/batch.py` (detection,
@@ -41,7 +47,7 @@ on 2026-08-24 in favour of the Project workflow (ADR-0009 amendment).
   Scott's plan items; "update report" semantics = run_all_analyses with
   skip_analyzed. Whole-set figure rendering is enough — no per-figure param.
 
-## Lane 1 — Batch level (ADR-0009 contract; not started)
+## Lane 1 — Batch level (ADR-0009 contract; done 2026-08-21)
 
 1. Selection model: `_set_project_dir` stops at a Batch root; selection kind
    Batch|Project drives tile dimming (Batch selected → Project-and-below dim
@@ -74,7 +80,7 @@ on 2026-08-24 in favour of the Project workflow (ADR-0009 amendment).
     on run, tile dim states, `_set_project_dir` normalization stopping at
     Batch root.
 
-## Lane 2 — Targeted bridge (`only:`; not started)
+## Lane 2 — Targeted bridge (`only:`; done 2026-08-21)
 
 1. `run_in_experiments` gains optional `only:` (list of replicate directory
    names); absent/empty = all replicates — existing scripts untouched.
@@ -90,7 +96,7 @@ on 2026-08-24 in favour of the Project workflow (ADR-0009 amendment).
 5. Help (project_actions.md) + tests: targeted subset runs, unknown-name
    validation, miss-is-loud behavior.
 
-## Lane 3 — Parked (do not start without Scott)
+## Lane 3 — Parked, then cancelled (2026-08-24)
 
 - Batch Tools rework for the new directory structure (Scott: "we will
   return to that later"). Until then: button lives in the Batch panel,

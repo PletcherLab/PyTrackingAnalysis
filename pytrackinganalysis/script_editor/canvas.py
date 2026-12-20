@@ -8,10 +8,7 @@ Up / Move Down / Remove buttons.  Selecting a card emits
 
 from __future__ import annotations
 
-from typing import Any
-
 from PyQt6.QtCore import QSize, Qt, pyqtSignal
-from PyQt6.QtGui import QPalette
 from PyQt6.QtWidgets import (
     QFrame,
     QHBoxLayout,
