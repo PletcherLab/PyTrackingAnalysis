@@ -759,3 +759,78 @@ def test_m10_the_editor_tells_the_inspector_its_configs_folder(qapp, tmp_path):
         assert Path(window._inspector._base_folder) == tmp_path.resolve()
     finally:
         window.close()
+
+
+# ---------------------------------------------------------------------------
+# The Hub's own buttons: W1, W4 and C4 on the Hub's side
+# ---------------------------------------------------------------------------
+
+@pytest.fixture
+def hub_window(qapp):  # noqa: F811
+    from pytrackinganalysis.apps.hub import HubWindow
+
+    window = HubWindow()
+    yield window
+    window.close()
+
+
+def _hub_holding(hub, monkeypatch, exp, *, facet: bool):
+    """*hub* with *exp* loaded and the facet switch as given; its tasks run
+    at once, on this thread."""
+    hub._exp = exp
+    monkeypatch.setattr(hub, "_is_facet_active", lambda: facet)
+    monkeypatch.setattr(hub, "_spawn_task", lambda _name, fn: fn())
+
+
+def test_w1_the_hubs_flat_summarize_writes_no_faceted_summary(
+        hub_window, tmp_path, monkeypatch):
+    root = write_project(tmp_path / "rec")               # facet_cutoffs [2, 4]
+    _hub_holding(hub_window, monkeypatch, Experiment(str(root)), facet=False)
+    hub_window._run_summarize()
+    assert "Synthetic_Summary.csv" in _analysis(root)
+    assert "Synthetic_Summary_Facet.csv" not in _analysis(root)
+
+
+def test_w4_the_hubs_pairwise_on_ddrop_runs_the_full_statistics(
+        hub_window, tmp_path, monkeypatch):
+    root = tmp_path / "ddrop"
+    root.mkdir()
+    write_ddrop_recording(root)
+    _hub_holding(hub_window, monkeypatch, Experiment(str(root)), facet=False)
+    hub_window._run_pairwise()
+    written = _analysis(root)
+    assert "Drop_Stats.txt" in written and "Drop_DDrop_Effects.csv" in written
+    assert "Drop_Stats_flat.txt" not in written
+
+
+def test_w4_the_hubs_faceted_pairwise_still_writes_the_windowed_statistics(
+        hub_window, tmp_path, monkeypatch):
+    root = write_project(tmp_path / "rec")
+    _hub_holding(hub_window, monkeypatch, Experiment(str(root)), facet=True)
+    hub_window._run_pairwise()
+    assert "Synthetic_Stats.txt" in _analysis(root)
+    assert "Synthetic_Stats_flat.txt" not in _analysis(root)
+
+
+def test_c4_the_hubs_flat_pairwise_keeps_only_its_own_threads_output(
+        hub_window, tmp_path, monkeypatch):
+    from pytrackinganalysis.apps import hub as hub_module
+
+    root = write_project(tmp_path / "rec")
+    exp = Experiment(str(root))
+    original = exp.arena.run_pairwise_comparisons
+
+    def noisy(*args, **kwargs):
+        other = threading.Thread(target=lambda: print("ANOTHER THREAD SPEAKING"))
+        other.start()
+        other.join()
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(exp.arena, "run_pairwise_comparisons", noisy)
+    _hub_holding(hub_window, monkeypatch, exp, facet=False)
+    hub_window._run_pairwise()
+    text = (root / "analysis" / "Synthetic_Stats_flat.txt").read_text(
+        encoding="utf-8")
+    assert text.strip()
+    assert "ANOTHER THREAD" not in text
+    assert not hasattr(hub_module, "_run_pairwise_flat")

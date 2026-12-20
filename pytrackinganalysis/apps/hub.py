@@ -1976,15 +1976,11 @@ class HubWindow(QMainWindow):
         self._unload_experiment()
 
         def _do() -> str:
-            figures: list = []
-            run_project_script(
-                script, project, log_cb=print,
-                figure_cb=lambda title, fig: figures.append(title))
-            msg = f"Project script '{script.get('name')}' complete."
-            if figures:
-                msg += (f" ({len(figures)} figure(s) were produced by "
-                        "replicate steps; open a replicate to view plots.)")
-            return msg
+            ## A replicate's plot steps save their PNGs into its own
+            ## analysis/ folder, and the log names each one: no figure
+            ## reaches the Hub from a Project Script.
+            run_project_script(script, project, log_cb=print)
+            return f"Project script '{script.get('name')}' complete."
 
         self._spawn_task(f"Project script: {script.get('name')}", _do)
 
@@ -3806,8 +3802,9 @@ class HubWindow(QMainWindow):
             self._spawn_task("Summarize (facet)", _do)
         else:
             def _do() -> str:
-                # Pass cutoffs=None so save_summary writes only the flat CSV.
-                exp.save_summary(cutoffs=None)
+                # cutoffs=None would mean the config's windows: flat is said
+                # in so many words (W1).
+                exp.save_summary(faceted=False)
                 return "Summarize complete."
 
             self._spawn_task("Summarize", _do)
@@ -3816,17 +3813,19 @@ class HubWindow(QMainWindow):
         if self._exp is None:
             return
         exp = self._exp
+        ## The Experiment decides what each case runs, as the script step's
+        ## does: an experiment without windows (DDrop) gets its full
+        ## statistics, a flat run on one with windows its _Stats_flat.txt
+        ## (W4, C4).
         if self._is_facet_active():
-            cutoffs = tuple(exp.facet_cutoffs)
-
             def _do() -> str:
-                exp.stats(cutoffs=cutoffs, save=True)
+                exp.pairwise_comparisons(faceted=True)
                 return "Pairwise comparisons (facet) complete."
 
             self._spawn_task("Pairwise (facet)", _do)
         else:
             def _do() -> str:
-                _run_pairwise_flat(exp)
+                exp.pairwise_comparisons(faceted=False)
                 return "Pairwise comparisons complete."
 
             self._spawn_task("Pairwise", _do)
@@ -4473,40 +4472,6 @@ def _fmt_kwargs(kwargs: dict) -> str:
     if not kwargs:
         return ""
     return ", ".join(f"{k}={v!r}" for k, v in kwargs.items())
-
-
-def _run_pairwise_flat(exp) -> None:
-    """Non-facet counterpart to ``Experiment.stats`` — runs over the full range
-    and writes ``<exp>_Stats_flat.txt`` to ``analysis_path``."""
-    import io as _io
-    import sys as _sys
-
-    metrics = exp._stats_metrics()
-    if not metrics:
-        print("No comparison metrics defined for this tracking type.")
-        return
-
-    buf = _io.StringIO()
-    saved_stdout = _sys.stdout
-    _sys.stdout = buf
-    try:
-        for metric in metrics:
-            try:
-                exp.arena.run_pairwise_comparisons(metric=metric)
-            except Exception as err:  # noqa: BLE001
-                print(f"Warning: could not run comparison for '{metric}': {err}")
-    finally:
-        _sys.stdout = saved_stdout
-
-    text = buf.getvalue()
-    print(text)
-
-    path = os.path.join(
-        exp.analysis_path, f"{exp.arena.experiment_name}_Stats_flat.txt"
-    )
-    with open(path, "w", encoding="utf-8", newline="\n") as f:
-        f.write(text)
-    print(f"Saved: {path}")
 
 
 class ProjectInfoDialog(QDialog):
