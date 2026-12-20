@@ -336,7 +336,9 @@ They rely on this behaviour:
   **Initialize existing directory…**, on the **Create/Load** card, makes a Project of an
   analysis folder LabData made, filling in **Directory** from the folder it was opened on.
   **Validate YAMLs**, on the **Project** tile, checks a lone recording's
-  `tracking_config.yaml`, a DDrop one's `trials:` included.
+  `tracking_config.yaml`, a DDrop one's `trials:` included. Since the batch plan's BS-A4 it
+  also checks a recording's own `scripts:` and a Project's `experiment_scripts:`. A
+  recording with no `scripts:` gives the same output as before.
 - **The QC Viewer**, opened with **Open QC Viewer** on the **QC** tile, for a replicate of
   a Project only. For a DDrop Experiment (ADR-0026), its **Removed flies** card takes the
   place of **Removed regions**: tick **Remove**, give a **Reason**, press **Save removed
