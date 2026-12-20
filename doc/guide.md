@@ -1347,7 +1347,7 @@ The panels:
   button; **right-click** it to fix a blocked experiment or edit its removed
   regions, and **Rescan folder** walks the tree again after changes made
   outside the app.  A **Script** picker names the **designated Project Script**
-  (default: the built-in **Report pipeline**), an opt-in **AI narrative of
+  (default: each Project's own `batch` script), an opt-in **AI narrative of
   the batch** checkbox (§8.5), and **Run batch** runs the script in every
   checked Project (§8.5) — after a **review window** that states the target
   list, offers to file any recording still sitting loose at an experiment
@@ -1914,13 +1914,14 @@ regular Analyze/Plots/Scripts/AI cards then apply to it, while the project
 actions above keep applying to the whole set.  The two contexts are
 independent, so nothing has to be closed to get back to the Project.  A report
 refresh rewrites every replicate's analysis and therefore unloads the current
-experiment rather than leave it holding results that no longer exist.
+experiment rather than leave it holding results that no longer exist; so does
+**Run script**, for the same reason.
 
 For anything more specific than the Hub's full report refresh, use a Project
-Script.  Scripts expose the lower-level project steps — replicate analysis,
-Combined Analysis, publication figure rendering, report creation, AI narrative,
-and `run_in_experiments` — without putting all of those partial actions back
-into the main Hub.
+Script.  Its steps are the Project card's own: create / update the report
+(which analyzes every replicate and pools them), publication figure rendering,
+the AI narrative, a design check, and `run_in_experiments`, which runs a named
+Experiment Script in every replicate.
 
 ### 8.3 Project Scripts (two-level scripting)
 
@@ -1961,9 +1962,11 @@ both track the shipped default.
   `render_publication_figures` (SVG).
 - **Report pipeline** — `project_report` → `render_publication_figures`
   (SVG), the latter dropped for a Project with no `plot_specs.yaml`.  This is
-  the **Create report** button plus curated figures, and the default
-  designated script for Batch Runs (§8.5); it omits the `validate_design`
-  gate, which would fail Projects mid-migration.
+  the **Create report** button plus curated figures; it omits the
+  `validate_design` gate, which would fail Projects mid-migration.  Every new
+  `project.yaml` is seeded with these steps as its own script named `batch`,
+  and that script, not the built-in, is what a Batch Run runs by default
+  (§8.5).
 
 Both put the figure step *after* the report: `project_report` is what analyzes
 the replicates, and `render_publication_figures` reads their saved summaries,
@@ -2009,11 +2012,15 @@ Selecting such a folder in the Hub lights the leftmost **Batch** tile
 picker names the **designated Project Script**, and **Run batch** executes
 that script in every checked Project — sequentially in name order,
 continue-on-error, with per-Project log prefixes and a per-Project summary
-at the end (the `run_in_experiments` semantics one level up).  The run
+at the end (the `run_in_experiments` semantics one level up).  A run in
+which a Project failed is marked failed, never as a success and never as a
+crash: its last line in the Output tab says how many Projects completed and
+names the rest, and the Errors tab names each one with its reason.  The run
 unloads the loaded experiment first, because it rewrites every replicate's
-analysis.  Sub-directories without a `project.yaml` are skipped with a log
-line — a Batch Run **never creates or upgrades** a `project.yaml`.  There
-is no third script level: the thing a Batch Run runs *is* a Project Script.
+analysis.  A folder without a `project.yaml` is just a folder: the walk goes
+on into it, which is how a Project at any depth is found.  A Batch Run
+**never creates or upgrades** a `project.yaml`.  There is no third script
+level: the thing a Batch Run runs *is* a Project Script.
 
 The designation resolves per Project, in order:
 
@@ -2026,11 +2033,15 @@ The designation resolves per Project, in order:
 A name that resolves nowhere fails that Project; the run continues and the
 summary says so.
 
-The default designation is the built-in **Report pipeline** (§8.3):
-`project_report` → `render_publication_figures`, the figure step dropped for
-a Project with no `plot_specs.yaml`.  Zero authoring therefore makes a Batch
-Run mean "press **Create report** on every Project", without rendering
-uncurated default-spec figures unattended.
+With no designation (the default), each Project runs its own script named
+`batch`, or its first script if that one was renamed.  Every new
+`project.yaml` is seeded with it, holding the **Report pipeline**'s steps
+(§8.3): `project_report` → `render_publication_figures`, the figure step
+skipped for a Project with no `plot_specs.yaml`.  Zero authoring therefore
+makes a Batch Run mean "press **Create report** on every Project", without
+rendering uncurated default-spec figures unattended, and you can read and
+change what it does per Project in the Script Editor.  A Project with no
+Project Script does not run: it is reported and skipped, and the run goes on.
 `batch.yaml` is lazy — it is written only when the designation is changed
 away from that default (a `script:` key) or a `project_scripts:` section is
 authored by hand; leaving the default selected never creates the file.

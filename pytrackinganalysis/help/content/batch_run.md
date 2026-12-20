@@ -36,7 +36,7 @@ keep working unchanged.
 ## Blocked experiments, and fixing them
 
 An experiment directory the run cannot use is **blocked**, and its Project's
-row turns red with the count. There are five reasons:
+row turns red with the count. There are six reasons:
 
 - **Unfiled recording** — the DTrack export is still sitting at the
   experiment's root instead of in `data/`, where the loader looks. This is the
@@ -56,6 +56,9 @@ row turns red with the count. There are five reasons:
 - **Duplicate** — the experiment's `data_folder:` names a recording another
   replicate of the same Project already reads. Only the first, in name order,
   is analyzed; point the other at its own recording or remove it.
+- **Unreadable** — the folder cannot be listed, most often for want of
+  permission. It is counted rather than dropped, so the Project's count stays
+  true; give yourself read access to it, or move it out of the Project.
 
 An experiment whose config names its recording with `data_folder:` is never
 filed. When that folder is missing, or the experiment also holds a recording
@@ -98,10 +101,11 @@ out before an overnight batch rather than during it.
   have added or repaired projects outside the app.
 - The **Script** picker holds the designated Project Script. **Each
   project's own script (default)** runs the script each Project carries in
-  its own `project.yaml` — every Project is created with one, named **Report
-  pipeline**: create / update the project report (the Create-report button in
-  one step — analyze every replicate, pool, build the PDF) → render
-  publication figures (skipped when the Project has no `plot_specs.yaml`).
+  its own `project.yaml` — every Project is created with one, named
+  **`batch`**, holding the Report pipeline's steps: create / update the
+  project report (the Create-report button in one step — analyze every
+  replicate, pool, build the PDF) → render publication figures (skipped when
+  the Project has no `plot_specs.yaml`).
   Because it
   lives in the file you can open it in the Script Editor, read exactly what
   a batch run will do, and change it per Project. **Report pipeline
@@ -112,7 +116,10 @@ out before an overnight batch rather than during it.
 - **Run batch** opens the review window (above) and then runs the designated
   script in every checked Project — one at a time, in path order —
   continue-on-error with `[project]`-prefixed log lines and a summary at the
-  end. It unloads the loaded experiment first — the run rewrites every
+  end. A run in which a Project failed is marked failed: its last line in the
+  Output tab says how many Projects completed and names the rest, the Errors
+  tab names each one with its reason, and a message says the same. It
+  unloads the loaded experiment first — the run rewrites every
   replicate's analysis. Only the batch folder's own `batch.yaml` designation
   applies; a `batch.yaml` in a folder further down is ignored and named in
   the log.

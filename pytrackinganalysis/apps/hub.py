@@ -182,6 +182,24 @@ class _ReportRelay(QObject):
     report = pyqtSignal(str)
 
 
+class _FailedInPart(str):
+    """The closing line of a task that ran to its end with a part that failed:
+    a Batch Run in which a Project did not complete.
+
+    The task returns it rather than raising, so no traceback is made for it;
+    the Hub then marks the task failed and puts :attr:`details`, plain lines
+    naming what failed and why, in the Errors tab and a message (the batch
+    plan's decision 2). As a ``str`` it is the line the Output tab ends on.
+    """
+
+    details: str
+
+    def __new__(cls, line: str, details: str):
+        text = super().__new__(cls, line)
+        text.details = details
+        return text
+
+
 class HubWindow(QMainWindow):
     """The Analysis Hub main window."""
 
@@ -224,6 +242,8 @@ class HubWindow(QMainWindow):
         self._artifact_tabs: dict[str, QWidget] = {}
         self._report_relay = _ReportRelay(self)
         self._report_relay.report.connect(lambda p: self._open_report_tab(Path(p)))
+        #: The Script Editors Edit scripts… opened, one per project.yaml.
+        self._script_editors: list = []
 
         self._build_ui()
 
@@ -1949,6 +1969,11 @@ class HubWindow(QMainWindow):
             return
         if note:
             self._log.append_line(f"[report pipeline] {note}")
+        ## A Project Script rewrites its replicates' analysis (the default
+        ## 'batch' script analyzes every one), as Create report and Run batch
+        ## do: drop the loaded replicate first, so the Hub cannot go on
+        ## holding results that are no longer on disk (ADR-0008's rule).
+        self._unload_experiment()
 
         def _do() -> str:
             figures: list = []
@@ -1970,12 +1995,54 @@ class HubWindow(QMainWindow):
         root = self._project_root()
         if root is None:
             return
-        window = ScriptEditorWindow(Path(root) / prj.PROJECT_FILENAME,
-                                    parent=self)
+        path = Path(root) / prj.PROJECT_FILENAME
+        ## One editor per project.yaml, as the Config Editor keeps one per
+        ## config: a second would hold its own snapshot of the file, and
+        ## whichever saved last would undo the other without a word.
+        window = self._open_script_editor(path)
+        if window is not None:
+            if window.isMinimized():
+                window.showNormal()
+            window.raise_()
+            window.activateWindow()
+            return
+        try:
+            window = ScriptEditorWindow(path, parent=self)
+        except Exception as err:  # noqa: BLE001
+            ## A malformed scripts: block raises as the editor reads it; out
+            ## of this slot it reached the Errors tab with no word to the
+            ## person who pressed the button.
+            QMessageBox.critical(
+                self, "Script Editor",
+                f"The Script Editor could not open {path}:\n\n{err}")
+            return
+        ## Gone once closed, so the next press reads the file again.
+        window.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         window.scriptsSaved.connect(
             lambda _path: self._refresh_project_view())
         window.show()
-        self._script_editor_win = window   # keep a reference alive
+        self._script_editors.append(window)
+
+    def _live_script_editors(self) -> list:
+        """The Script Editors this Hub opened that are still on screen; the
+        closed ones are forgotten."""
+        live = []
+        for window in self._script_editors:
+            try:
+                if window.isVisible():
+                    live.append(window)
+            except RuntimeError:  # deleted on close
+                continue
+        self._script_editors = live
+        return list(live)
+
+    def _open_script_editor(self, path: Path):
+        """The open Script Editor on *path*, or None."""
+        target = Path(path).expanduser().resolve()
+        for window in self._live_script_editors():
+            if window._config_path == target:
+                return window
+        return None
 
     def _new_project(self) -> None:
         """Open the Create/Edit Project dialog (the project.yaml editor)."""
@@ -2589,10 +2656,8 @@ class HubWindow(QMainWindow):
                                           project_names=checked, log=print,
                                           apply_removals=apply_removals)
             ok = sum(1 for v in results.values() if v == "ok")
-            failed = [f"{n}: {v.splitlines()[0] if v else '<no message>'}"
-                      for n, v in results.items() if v != "ok"]
-            msg = (f"Batch Run complete: {ok}/{len(results)} Project(s) "
-                   "succeeded.")
+            failed = {n: (v.splitlines()[0] if v else "<no message>")
+                      for n, v in results.items() if v != "ok"}
             narrative = ""
             if provider is not None:
                 ## Only the Projects that actually ran: summarizing one that
@@ -2600,10 +2665,21 @@ class HubWindow(QMainWindow):
                 ran = [n for n, v in results.items() if v == "ok"]
                 narrative = self._batch_narrative_note(
                     batch_mod, root, provider, ran)
-            if failed:
-                raise RuntimeError(
-                    msg + narrative + "\nFailed:\n  - " + "\n  - ".join(failed))
-            return msg + narrative
+            if not failed:
+                return (f"Batch Run complete: {ok}/{len(results)} Project(s) "
+                        "succeeded." + narrative)
+            ## Decision 2 of the batch plan: a run with a failure never reads
+            ## as a success, and never as a crash. The run went on past each
+            ## failed Project, so the line it ends on says how many completed
+            ## and names the rest, and what failed is named in the Errors tab
+            ## in plain words. A raise here showed a traceback that pointed at
+            ## this line instead.
+            line = (f"Batch Run finished: {ok}/{len(results)} Project(s) "
+                    f"completed; not completed: {', '.join(failed)}.")
+            details = line + "".join(
+                f"\n  {n}: {why}" for n, why in failed.items())
+            return _FailedInPart(narrative.strip() + "\n" + line
+                                 if narrative else line, details)
 
         self._spawn_task("Batch Run", _do)
 
@@ -3355,31 +3431,31 @@ class HubWindow(QMainWindow):
         # add_figure on the main thread at the end via finished signal).
         # Simpler: capture figures + titles in a list and replay after the task.
         figures: list[tuple[str, object]] = []
-        worker_log = []  # collected log lines; flushed via finished_ok
 
         def _fig(title: str, fig) -> None:
             figures.append((title, fig))
-
-        def _log_cb(msg: str) -> None:
-            worker_log.append(str(msg))
 
         names = [s.get("name", "?") for s in scripts]
 
         def _run() -> str:
             current_exp = exp
             for s in scripts:
+                ## The script's own lines go out as they are written, as a
+                ## Project Script's do: the worker routes this thread's
+                ## stdout to the Output tab, so a step's header comes before
+                ## what the step prints, and a "Saved:" line a step logs
+                ## opens its tab like any other. Held to the end, the headers
+                ## came after everything and a failure showed none.
                 current_exp = run_script(
                     s,
                     project_dir=project_dir,
-                    log_cb=_log_cb,
+                    log_cb=print,
                     figure_cb=_fig,
                     exp=current_exp,
                 ).exp
             return f"Ran {len(scripts)} script(s): {', '.join(names)}"
 
         def _on_ok(msg: str) -> None:
-            for ln in worker_log:
-                self._log.append_line(ln)
             if self._discard_figures(figures, "script"):
                 self._log.append_line(msg)
                 return
@@ -3388,8 +3464,6 @@ class HubWindow(QMainWindow):
             self._log.append_line(msg)
 
         def _on_fail(msg: str) -> None:
-            for ln in worker_log:
-                self._log.append_line(ln)
             self._log_issue(msg)
 
         # Dispatch through our regular TaskWorker for thread safety + log redirect
@@ -3507,6 +3581,10 @@ class HubWindow(QMainWindow):
         self._rebuild_tested_measures()
         # Sync labels after both rebuild + checkbox state changes.
         self._refresh_dynamic_labels()
+        ## The Scripts card lists the loaded replicate's own scripts. At a
+        ## Project root there was no config to read, so read it now: the card
+        ## stayed empty until Reload was pressed.
+        self._refresh_scripts()
 
         self._refresh_tiles()
 
@@ -3781,6 +3859,7 @@ class HubWindow(QMainWindow):
         worker.log_text.connect(self._on_worker_log)
         worker.finished_ok.connect(on_ok)
         worker.failed.connect(on_fail)
+        worker.returned.connect(self._on_task_returned)
         worker.finished.connect(lambda: self._on_task_finished(worker))
         self._worker = worker
         worker.start()
@@ -3926,6 +4005,15 @@ class HubWindow(QMainWindow):
     def _on_task_ok(self, msg: str) -> None:
         self._log.append_line(msg)
 
+    def _on_task_returned(self, result) -> None:
+        """A task that finished with a part failed is a failure all the same:
+        what failed goes to the Errors tab and a message, in the task's own
+        plain words. The Output tab keeps its closing line last."""
+        if not isinstance(result, _FailedInPart):
+            return
+        self._err_log.append_line(result.details)
+        QMessageBox.warning(self, APP_NAME, result.details)
+
     def _on_task_failed(self, msg: str) -> None:
         # An Errors-tab badge alone left a failed run looking like a finished
         # one; _load_experiment already pops a dialog, so do the same here.
@@ -4044,6 +4132,11 @@ class HubWindow(QMainWindow):
                 problems, notes = self._validate_project_file(path)
             else:
                 problems = validate_config_file(str(path))
+                ## A config's own Experiment Scripts, by the check a run makes
+                ## before its first step: only a Project's Project Scripts
+                ## were checked here.
+                problems = problems + _experiment_script_problems(
+                    path, "scripts", "script")
                 notes = config_file_warnings(str(path))
             total += len(problems)
             if problems:
@@ -4112,6 +4205,10 @@ class HubWindow(QMainWindow):
                     problems.append(
                         f"script '{script.get('name')}' step {index + 1}: "
                         f"{issue}")
+        ## The Experiment Scripts the Project holds for every replicate, which
+        ## run_in_experiments runs in each one.
+        problems.extend(_experiment_script_problems(
+            path, "experiment_scripts", "experiment script"))
         return problems, list(project.about_warnings)
 
     def _clear_mpl_cache(self) -> None:
@@ -4265,6 +4362,17 @@ class HubWindow(QMainWindow):
     # ==================================================================
 
     def closeEvent(self, event) -> None:  # noqa: N802 — Qt API
+        ## A Script Editor is this window's child and goes with it: each one
+        ## asks first about scripts changed and not saved, and the Hub stays
+        ## open when the person would rather stay.
+        for editor in self._live_script_editors():
+            try:
+                closed = editor.close()
+            except RuntimeError:  # deleted meanwhile
+                closed = True
+            if not closed:
+                event.ignore()
+                return
         ## The click-away filter was installed app-wide; drop it explicitly
         ## (its parenting also removes it when the window is destroyed).
         app = QApplication.instance()
@@ -4321,6 +4429,35 @@ def _wrap_layout(layout) -> QWidget:
     host = QWidget()
     host.setLayout(layout)
     return host
+
+
+def _experiment_script_problems(path: Path, key: str, noun: str) -> list[str]:
+    """What the check a run makes before its first step finds in the
+    Experiment Scripts under *key* of *path* (a config's ``scripts:``, or a
+    ``project.yaml``'s ``experiment_scripts:``), against the tracking type the
+    file declares, as the Script Editor checks them. A block the editor could
+    not open is one problem; a file that will not parse is reported by the
+    file's own check, not again here."""
+    import yaml
+
+    from ..script_editor.actions import validation_issues
+    from ..script_editor.runner import ScriptError, load_scripts
+    from ..script_editor.window import global_block, tracking_type_of
+
+    try:
+        scripts = load_scripts(str(path), key=key)
+    except ScriptError as err:
+        return [f"{key}: {err}"]
+    except (OSError, yaml.YAMLError):
+        return []
+    tracking_type = tracking_type_of(global_block(path))
+    problems: list[str] = []
+    for script in scripts:
+        for index, issue in validation_issues(
+                script.get("steps") or [], experiment_type=tracking_type):
+            problems.append(
+                f"{noun} '{script.get('name')}' step {index + 1}: {issue}")
+    return problems
 
 
 def _failure_text(msg: str, fallback: str) -> str:

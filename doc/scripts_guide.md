@@ -63,7 +63,9 @@ There are two routes into the same editor:
   the centrally-held `experiment_scripts:` recipes.
 
 The editor opens as its own window, titled with the YAML file it edits. It is
-non-modal, so you can keep the Config Editor and Hub open alongside it.
+non-modal, so you can keep the Config Editor and Hub open alongside it. Each
+file has one editor at a time: pressing **Edit scripts…** or the scripts icon
+again brings the open one forward, so two windows never save over each other.
 
 > The editor reads the YAML's `global.tracking_type` to decide which plot
 > actions to offer, and `global.facet_cutoffs` to show inherited cutoff
@@ -105,13 +107,19 @@ paths, plain text fields for comma-separated lists. Grey placeholder text
 shows values inherited from the YAML (currently the project's
 `facet_cutoffs`). Fields that only apply when a checkbox is on (like
 `cutoffs` under `Faceted`) are greyed out when it's off; their values are kept
-and restored when you re-enable the checkbox.
+and restored when you re-enable the checkbox. A value the file holds that is
+not one of a drop-down's choices (typed by hand) is shown as it is, marked
+"not one of the choices", and kept until you pick another.
 
 **Preview + Save (bottom).** A live YAML rendering of the current script —
 exactly what will be written to disk. **Save** writes *all* scripts back into
 the YAML the editor is open on — a `tracking_config.yaml`, or the relevant
 section of a `project.yaml` (everything else in the file is preserved);
-**Reload** discards unsaved changes and re-reads the file.
+**Reload** re-reads the file. When the scripts on show were changed and not
+saved, **Reload** asks before dropping the changes, and closing the editor,
+or the Hub or Config Editor it was opened from, asks whether to save them
+first (**Save**, **Discard** or **Cancel**). Choosing another script in the
+drop-down changes nothing in the file.
 
 ---
 
@@ -188,8 +196,8 @@ project's `tracking_type`. All take the same `facet` / `cutoffs` pair.
 | **Interactions** | `plot_interactions` | `PAIRWISEINTERACTIONTRACKER`, `PAIRWISEINTERACTIONCOUNTER` |
 
 When run from the Hub, every figure a plot step produces opens as a tab in
-the plot dock (respecting the **Interactive plots** toggle). Faceted variants
-get an "(facet)" suffix in the tab title.
+the plot dock, unless **Suppress new plot / output tabs** is checked on the
+Batch card. Faceted variants get an "(facet)" suffix in the tab title.
 
 ---
 
@@ -241,16 +249,19 @@ fresh.
 
 The Hub's Project panel → **Analysis** card has its own **Script** picker and
 **Run script** button for Project Scripts — including the two built-ins,
-**Report pipeline** and **Standard pipeline**.  A **Batch Run** runs a
-designated Project Script in every Project of a folder; see the user guide
-§8.5.  See §8 below for the actions themselves.
+**Report pipeline** and **Standard pipeline**.  **Run script** unloads the
+loaded replicate first, as **Create report** does, because the run rewrites
+the replicates' analysis.  A **Batch Run** runs a designated Project Script
+in every Project of a folder; see the user guide §8.5.  See §8 below for the
+actions themselves.
 
 ### Editing while the Hub is open
 
 The Hub re-reads scripts when the Project is (re)loaded — reopening it from
-**Open Project** re-reads it from disk. After saving experiment scripts in the
-Script Editor, **Reload** in the Hub's **Scripts** panel picks up the changes
-without reloading anything else.
+**Open Project** re-reads it from disk — and the **Scripts** card reads a
+replicate's scripts as the replicate loads. After saving experiment scripts
+in the Script Editor, **Reload** in the Hub's **Scripts** panel picks up the
+changes without reloading anything else.
 
 ---
 
@@ -318,12 +329,13 @@ ever written to your yaml, so both always match the shipped default.
    `plot_specs.yaml`, so an unattended run never invents uncurated
    default-spec figures
 
-The Report pipeline is the **Create report** button plus curated figures, and
-it is what a **Batch Run** executes in every Project unless another script is
-designated (user guide §8.5). It omits the `validate_design` gate on purpose:
-that would fail Projects mid-migration and stop an overnight run. Its steps
-are also what every new `project.yaml` is seeded with, under the script name
-`batch`.
+The Report pipeline is the **Create report** button plus curated figures. It
+omits the `validate_design` gate on purpose: that would fail Projects
+mid-migration and stop an overnight run. Its steps are also what every new
+`project.yaml` is seeded with, under the script name `batch`, and that
+script, the Project's own, is what a **Batch Run** executes in each Project
+unless another script is designated (user guide §8.5). Choose the built-in
+in the Batch card's picker to run it instead.
 
 In both, the figure step comes *after* the report: `project_report` is what
 analyzes the replicates, and `render_publication_figures` reads their saved
@@ -423,12 +435,15 @@ Hand-editing rules:
 
 ## 10. Validation and troubleshooting
 
-Scripts are validated at two points:
+Scripts are validated at three points:
 
 - **In the editor**, continuously: step cards with problems get a red marker,
   and the Inspector shows the messages inline. Some checks (anything
   depending on the tracking type) can only run once an experiment is loaded,
   so they are deferred to run time.
+- **By Validate YAMLs**, on the Hub's Project panel: every script of the
+  Project, the Experiment Scripts it holds for every replicate, and each
+  replicate config's own, by the same check a run makes.
 - **At run time**, before any step executes: the whole script is checked
   (unknown actions, missing required parameters, malformed `cutoffs`, …). If
   anything fails, the run aborts with a list like `Step 2: cutoffs must be a

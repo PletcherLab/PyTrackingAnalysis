@@ -47,7 +47,7 @@ Project Scripts have a **Generate AI narrative** action (provider choice; it sof
 - Every narrative is also written as `analysis/ai_narrative.md`. The filename is fixed rather than named for the project or replicate, so one glob (`**/ai_narrative.md`) finds every narrative in a tree - useful when a later AI agent, or a plain `grep -r`, needs to read what was concluded. It carries front matter naming the level, the model, the timestamp, and the replicates, and it is deleted whenever its `.txt` is, so a stale narrative can never sit beside fresh numbers.
 - Re-running an experiment analysis deletes its experiment AI Summary.
 - Rebuilding a Project Combined Analysis deletes its Project AI narrative. Because **Create report** and **Update report** rebuild Combined Analysis, run **AI narrative...** after the final report refresh when you want AI prose in the PDF.
-- A Batch Run's default Report pipeline rebuilds each Project's Combined Analysis, so it deletes any saved narrative in every Project it touches. Regenerate afterwards, or designate a custom Project Script that ends with **Generate AI narrative** (see the **Batch runs** help topic).
+- A Batch Run's default script (each Project's own `batch` script, which holds the Report pipeline's steps) rebuilds each Project's Combined Analysis, so it deletes any saved narrative in every Project it touches. Regenerate afterwards, or designate a custom Project Script that ends with **Generate AI narrative** (see the **Batch runs** help topic).
 - Regenerating replaces the saved text.
 
 Always review AI prose before using it. It is a language-model summary of pipeline outputs, not an independent scientific conclusion.
