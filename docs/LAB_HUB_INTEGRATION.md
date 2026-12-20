@@ -43,7 +43,7 @@ Window, Lookup, Job, Handover, Current Person, Lab Data Store, Wizard, Chat) are
   `python -m`): a new program there must join that list, which the Lab Hub's
   `tests/test_lab_settings.py` checks against this repository.
 - **The Wizards** are the Lab Hub's step-by-step pages, one card per analysis app: **File a
-  new recording** (pySurv's is **File a finished lifespan**), **Bring in a Project** and
+  new recording** (pySurv's is **File a finished survival experiment**), **Bring in a Project** and
   **Make an analysis**.
   - Each step tells the person what to press in which app's window, quoting the labels on
     screen.
