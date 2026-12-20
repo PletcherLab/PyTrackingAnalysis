@@ -56,6 +56,11 @@ DEFAULT_REASON = "Undefined"
 #: ``Undefined`` can never be mistaken for a machine verdict.
 REMOVAL_PREFIX = "Removed"
 
+#: Prefix marking a tracker a running script's filter step left out
+#: (decision 13 of the Lab Hub's batch plan). It lasts for that script only,
+#: and is not one of the experimenter's declared removals.
+SCRIPT_FILTER_PREFIX = "Script filter"
+
 #: The automatic criterion's reason string (ADR-0003).
 LOW_TRANSITION_REASON = "Low transitions"
 
@@ -598,13 +603,22 @@ def apply_sheet(root, rows=None, *, sheet_path=None, log=None) -> dict:
     for experiment_dir, declared in pending.items():
         if declared == read_removals(experiment_dir):
             continue
-        if not is_readable_declaration(experiment_dir):
+        refusal = edit_refusal(experiment_dir)
+        if refusal and not is_readable_declaration(experiment_dir):
             ## Merging onto a file we cannot parse would silently replace the
             ## experimenter's own declaration with the sheet's rows.
             failed.append(
                 f"{os.path.basename(experiment_dir)}: its "
                 f"{os.path.basename(removals_path(experiment_dir))} is not "
                 "readable — fix or delete it, nothing was written")
+            continue
+        if refusal:
+            ## A labdata run folder: its removed_regions.yaml is the run's
+            ## own record, which no window writes either (W11).
+            parent = os.path.basename(os.path.dirname(experiment_dir))
+            failed.append(
+                f"{os.path.join(parent, os.path.basename(experiment_dir))}: "
+                f"{refusal} Nothing was written.")
             continue
         try:
             path = write_removals(experiment_dir, declared)

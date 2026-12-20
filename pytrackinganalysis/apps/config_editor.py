@@ -1050,7 +1050,15 @@ class ConfigEditorWindow(QMainWindow):
             # ``scripts:`` block raises in __init__, and an exception escaping a
             # Qt slot is escalated by PyQt6 to qFatal() — SIGABRT, taking the
             # user's unsaved config edits with it.
-            editor = ScriptEditorWindow(self._current_path, parent=self)
+            ## A script's paths are read from the replicate's folder. That is
+            ## the config's own, except for an analysis member, whose config
+            ## is its run's (ADR-0020): only then is the folder named.
+            replicate = self._replicate
+            member = (replicate is not None and Path(replicate).resolve()
+                      != Path(self._current_path).resolve().parent)
+            editor = ScriptEditorWindow(
+                self._current_path, parent=self,
+                **({"experiment_dir": replicate} if member else {}))
         except Exception as err:  # noqa: BLE001
             QMessageBox.critical(self, "Script Editor", f"Could not open:\n{err}")
             return

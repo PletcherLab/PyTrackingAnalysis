@@ -3,7 +3,11 @@ import io
 import logging
 import os
 import sys
+import threading
 import time
+from contextlib import contextmanager
+from types import MappingProxyType
+
 import matplotlib.patches as patches
 import matplotlib.pyplot as plt
 import pandas as pd
@@ -209,6 +213,58 @@ def _indifference_label(metric: str) -> str:
     return indifference.null_label(metric)
 
 
+class _ThreadOutput(io.TextIOBase):
+    """Stands in for ``sys.stdout`` while one thread's printing is kept.
+
+    ``sys.stdout`` is one object for every thread, so swapping it for a
+    buffer took in whatever other threads printed meanwhile, the Hub's
+    other work among it (C4 of the Lab Hub's batch audit). This keeps only
+    what its own thread writes, and hands everything else on to the stream
+    it replaced, pyLabKit's per-thread router included.
+    """
+
+    def __init__(self, previous, owner: int):
+        super().__init__()
+        self.previous = previous
+        self.owner = owner
+        self.kept = io.StringIO()
+        self.active = True
+
+    @property
+    def encoding(self):
+        return getattr(self.previous, "encoding", "utf-8")
+
+    def writable(self) -> bool:
+        return True
+
+    def write(self, text) -> int:
+        if self.active and threading.get_ident() == self.owner:
+            return self.kept.write(text)
+        return self.previous.write(text)
+
+    def flush(self) -> None:
+        flush = getattr(self.previous, "flush", None)
+        if flush is not None:
+            flush()
+
+
+@contextmanager
+def _own_output():
+    """Keep what this thread prints inside the block, and only that; yields
+    the ``StringIO`` that holds it."""
+    previous = sys.stdout
+    split = _ThreadOutput(previous, threading.get_ident())
+    sys.stdout = split
+    try:
+        yield split.kept
+    finally:
+        ## Inactive, it passes everything on, so a stream someone set on top
+        ## of it in the meantime still reaches the console.
+        split.active = False
+        if sys.stdout is split:
+            sys.stdout = previous
+
+
 class Experiment:
     """
     Primary organizer for a tracking experiment.
@@ -253,6 +309,12 @@ class Experiment:
     #: by ``__init__`` (ADR-0018). The class default stands for an Experiment
     #: assembled without ``__init__``, which reads its own ``data/``.
     data_location = None
+
+    #: ``{tracker: why}`` for the trackers a script's filter step left out
+    #: (decision 13 of the Lab Hub's batch plan). Excluded like a removed
+    #: region, as "Script filter: why", and lifted when the script ends. Only
+    #: ever rebound, never changed in place.
+    script_filters = MappingProxyType({})
 
     def __init__(self, project_directory: str, force_preprocessing: bool = False,
                  config_path: str | None = None):
@@ -361,6 +423,7 @@ class Experiment:
         ## stats and CSVs can never disagree about the population. Computed
         ## eagerly at load — interactive arena calls must be filtered too, not
         ## just the pipeline entry points.
+        self.script_filters = {}
         self.refresh_exclusions(announce=True)
 
         ## Low-Movement Flag: reported, never removed. Computed after the
@@ -436,6 +499,34 @@ class Experiment:
             for line in self.exclusion_notes():
                 print(line)
 
+    def exclude_for_script(self, left_out: dict) -> None:
+        """Leave *left_out* (``{tracker: why}``) out of every summary, figure
+        and statistic until :meth:`clear_script_filters`, and record them in
+        ``_Excluded.csv`` as "Script filter: why". A script's filter steps
+        call this; the script runner lifts it when the script ends."""
+        if not left_out:
+            return
+        self.script_filters = {**self.script_filters,
+                               **{str(k): str(v) for k, v in left_out.items()}}
+        self.refresh_exclusions()
+
+    def clear_script_filters(self) -> None:
+        """Bring back every tracker a script's filter left out."""
+        if not self.script_filters:
+            return
+        self.script_filters = {}
+        self.refresh_exclusions()
+
+    @staticmethod
+    def _removed_wording(attrs) -> str:
+        """``"3 removed by the experimenter"``, saying how many of them a
+        script's filter left out."""
+        text = f"{attrs.get('n_removed', 0)} removed by the experimenter"
+        n_filtered = attrs.get('n_filtered', 0)
+        if n_filtered:
+            text += f" ({n_filtered} by a script filter)"
+        return text
+
     def exclusion_notes(self) -> list:
         """Human-readable lines about the current exclusions: what was removed
         and why, plus a warning per declaration that matched no tracker."""
@@ -447,7 +538,7 @@ class Experiment:
             n_removed = attrs.get('n_removed', 0)
             n_policy = removals.policy_count(attrs)
             if n_removed:
-                parts.append(f"{n_removed} removed by the experimenter")
+                parts.append(self._removed_wording(attrs))
             if n_policy:
                 parts.append(f"{n_policy} {removals.policy_cause(attrs)}")
             detail = f": {', '.join(parts)}" if parts else ""
@@ -490,7 +581,7 @@ class Experiment:
             return "none (no regions removed)"
         parts = []
         if n_removed:
-            parts.append(f"{n_removed} removed by the experimenter")
+            parts.append(self._removed_wording(attrs))
         if n_policy:
             parts.append(f"{n_policy} {removals.policy_cause(attrs)}")
         return (f"{self._excluded_count(excluded)} — {'; '.join(parts)} "
@@ -505,18 +596,23 @@ class Experiment:
         return f"{len(excluded)} fly(ies)"
 
     def _build_exclusions(self):
-        """Merge the type's exclusions with the declared Removed Regions.
+        """Merge the type's exclusions with the declared Removed Regions, and
+        with what a running script's filter left out.
 
         One row per fly (ADR-0010): a fly caught by both criteria appears once,
         its ``Reason`` naming both with the experimenter's observation first —
-        an observation outranks an inferred rule.
+        an observation outranks an inferred rule. A script's filter is the
+        experimenter's choice too, so it counts among the removals.
         """
         import pandas as pd
 
         type_frame = self.experiment_type.compute_exclusions(self)
         declared = self.read_removed_regions()
         removed_flies = self.read_removed_flies()
-        if type_frame is None and not declared and not removed_flies:
+        filtered = {name: why for name, why in self.script_filters.items()
+                    if name in self.arena.trackers}
+        if type_frame is None and not declared and not removed_flies \
+                and not filtered:
             return None
 
         if type_frame is not None:
@@ -551,13 +647,19 @@ class Experiment:
             fly = str(getattr(tracker, 'fly', ''))
             if fly in by_fly:
                 by_fly[fly].append(name)
-        removal_groups = [(region, names, declared[region])
-                          for region, names in expanded.items()]
-        removal_groups += [(None, names, removed_flies[fly])
+        ## A script's filter goes first, so that a declared removal, the
+        ## experimenter's observation, leads a reason that names both.
+        removal_groups = [(None, [name], why, removals.SCRIPT_FILTER_PREFIX)
+                          for name, why in filtered.items()]
+        removal_groups += [(region, names, declared[region],
+                            removals.REMOVAL_PREFIX)
+                           for region, names in expanded.items()]
+        removal_groups += [(None, names, removed_flies[fly],
+                            removals.REMOVAL_PREFIX)
                            for fly, names in by_fly.items()]
         removed_names: set = set()
-        for region, names, why in removal_groups:
-            reason = f"{removals.REMOVAL_PREFIX}: {why}"
+        for region, names, why, prefix in removal_groups:
+            reason = f"{prefix}: {why}"
             for name in names:
                 ## A fly removed and its tube removed too is one removal.
                 if name not in removed_names:
@@ -594,6 +696,8 @@ class Experiment:
         frame.attrs['unmatched_flies'] = [fly for fly, names in by_fly.items()
                                           if not names]
         frame.attrs['n_removed'] = n_removed
+        frame.attrs['n_filtered'] = len(filtered)
+        frame.attrs['script_filters'] = dict(filtered)
         frame.attrs['n_policy'] = len(frame) - n_removed
         if not frame.attrs.get('policy_label'):
             frame.attrs['n_low_transitions'] = frame.attrs['n_policy']
@@ -1289,7 +1393,8 @@ class Experiment:
         finally:
             plt.show = original_show
 
-    def save_summary(self, cutoffs=None, copy_to_clipboard: bool = False):
+    def save_summary(self, cutoffs=None, copy_to_clipboard: bool = False, *,
+                     faceted: bool = True):
         """
         Compute and save the flat and faceted summaries to analysis_path.
 
@@ -1299,13 +1404,19 @@ class Experiment:
             Facet cutoffs to use. Defaults to ``self.facet_cutoffs``.
         copy_to_clipboard :
             If True, copies the faceted summary to the clipboard.
+        faceted :
+            False writes the flat summary only, whatever windows the config
+            sets: ``cutoffs=None`` means the config's windows, so a flat
+            summary needs a word of its own.
 
         Returns
         -------
         tuple
-            ``(summary_df, summary_facet_df)``
+            ``(summary_df, summary_facet_df)``; the second is None when flat.
         """
-        cutoffs = self._resolve_cutoffs(cutoffs)
+        if not faceted and cutoffs is not None:
+            raise ValueError("A flat summary takes no cutoffs.")
+        cutoffs = self._resolve_cutoffs(cutoffs) if faceted else None
 
         summary = self.arena.summarize()
         summary = self._with_flag_column(summary)
@@ -1347,7 +1458,18 @@ class Experiment:
             if copy_to_clipboard:
                 summary_facet.to_clipboard(index=False, na_rep='NA')
         else:
-            print("Skipping faceted summary (facet_cutoffs not set in config or as argument).")
+            if not faceted:
+                print("Faceted summary not written: this summary is flat.")
+            else:
+                print("Skipping faceted summary (facet_cutoffs not set in config or as argument).")
+            ## The summaries in analysis/ are one set: a faceted summary an
+            ## earlier run left would sit beside this one, and a Project
+            ## would pool it (combined_frames reads it).
+            name = self.arena.experiment_name
+            self._remove_earlier(
+                [os.path.join(self.analysis_path, f"{name}{suffix}")
+                 for suffix in ("_Summary_Facet.csv", "_Summary_Facet_PerFly.csv")],
+                "an earlier faceted summary, which this one replaces")
 
         return summary, summary_facet
 
@@ -1421,11 +1543,9 @@ class Experiment:
         """
         cutoffs = self._resolve_cutoffs(cutoffs)
 
-        buf = io.StringIO()
-        old_stdout = sys.stdout
-        sys.stdout = buf
         appendix_tables: dict = {}
-        try:
+        ## Only this thread's printing goes into the file (C4).
+        with _own_output() as buf:
             metrics = self._stats_metrics()
             tracking_type = self.parameters.get_tracking_type()
             ## Tiers are labelled only where a type has a secondary tier, so a
@@ -1485,8 +1605,6 @@ class Experiment:
                                   f"{self.experiment_type.display_name} analyses: {e}"]
             for line in appendix_lines:
                 print(line)
-        finally:
-            sys.stdout = old_stdout
 
         stats_text = buf.getvalue()
         print(stats_text)
@@ -1503,6 +1621,51 @@ class Experiment:
                 print(f"Saved: {path}")
 
         return stats_text
+
+    def flat_stats(self, save: bool = True) -> str:
+        """Each metric's pairwise comparison over the whole recording, on an
+        experiment that has windows: the flat counterpart of :meth:`stats`,
+        written to ``{experiment_name}_Stats_flat.txt`` so that it never
+        replaces the windowed ``_Stats.txt``. The one copy, for the Hub's
+        flat Pairwise and the script step (C4)."""
+        metrics = self._stats_metrics()
+        if not metrics:
+            print("No comparison metrics defined for this tracking type.")
+            return ""
+        with _own_output() as buf:
+            for metric in metrics:
+                try:
+                    self.arena.run_pairwise_comparisons(metric=metric)
+                except Exception as err:  # noqa: BLE001
+                    print(f"Warning: could not run comparison for '{metric}': {err}")
+        text = buf.getvalue()
+        print(text)
+        if save:
+            path = os.path.join(self.analysis_path,
+                                f"{self.arena.experiment_name}_Stats_flat.txt")
+            with open(path, "w", encoding="utf-8", newline="\n") as f:
+                f.write(text)
+            print(f"Saved: {path}")
+        return text
+
+    def pairwise_comparisons(self, cutoffs=None, *, faceted: bool = True) -> str:
+        """The Pairwise button and the script step, in one place.
+
+        Faceted, in the experiment's windows (or *cutoffs*): :meth:`stats`.
+        An experiment with no windows, a DDrop Experiment's among them, has
+        only the whole recording, so it gets its full statistics, also
+        :meth:`stats`: DDrop's latencies, Climbing Index and effect table
+        with them (W4). Flat on an experiment that has windows:
+        :meth:`flat_stats`. Returns the text written.
+        """
+        if not faceted and cutoffs is not None:
+            raise ValueError("Flat comparisons take no cutoffs.")
+        windows = self._resolve_cutoffs(cutoffs)
+        if windows is None:
+            return self.stats(save=True)
+        if faceted:
+            return self.stats(cutoffs=windows, save=True)
+        return self.flat_stats()
 
     def _print_stats_preamble(self, cutoffs) -> None:
         """Orient the Stats.txt reader before any numbers: what is compared, in
@@ -2619,7 +2782,8 @@ class Experiment:
 
 
 
-    def run_analysis(self, cutoffs=None, qc_cutoff: float = 0.9) -> None:
+    def run_analysis(self, cutoffs=None, qc_cutoff: float = 0.9, *,
+                     faceted: bool = True) -> None:
         """
         Run the complete analysis pipeline in one call.
 
@@ -2631,11 +2795,33 @@ class Experiment:
             Facet cutoffs to use throughout. Defaults to ``self.facet_cutoffs``.
         qc_cutoff :
             Fraction threshold passed to :meth:`qc`.
+        faceted :
+            False runs it all over the whole recording, as if the config set
+            no windows: no faceted summary, plot or statistics, and the run
+            manifest says so. The windows are the config's again afterwards.
         """
-        cutoffs = self._resolve_cutoffs(cutoffs)
+        if not faceted:
+            if cutoffs is not None:
+                raise ValueError("A flat analysis takes no cutoffs.")
+            if self.facet_cutoffs is None:
+                ## Without windows the flat analysis is the analysis itself,
+                ## a DDrop Experiment's among them: its _Stats.txt as ever.
+                self._run_pipeline(None, qc_cutoff)
+                return
+            with self._without_windows():
+                self._run_pipeline(None, qc_cutoff, flat=True)
+            return
+        self._run_pipeline(self._resolve_cutoffs(cutoffs), qc_cutoff)
 
+    def _run_pipeline(self, cutoffs, qc_cutoff: float, *, flat: bool = False) -> None:
+        """:meth:`run_analysis`'s steps. *flat* is a whole-recording run of an
+        experiment that has windows: its statistics go to ``_Stats_flat.txt``,
+        so the windowed ``_Stats.txt`` is never overwritten with flat ones,
+        and the faceted summary and plots an earlier run left are removed,
+        so that nothing pools or shows them beside this run's."""
         name = self.arena.experiment_name
-        print(f"=== Running analysis for: {name} ===\n")
+        print(f"=== Running analysis for: {name}"
+              f"{' (flat: the whole recording)' if flat else ''} ===\n")
 
         ## Record when this run began, with which cutoffs and tracking type,
         ## and where the recording was read from (ADR-0018).
@@ -2656,26 +2842,77 @@ class Experiment:
         self.run_qc(cutoffs=cutoffs, qc_cutoff=qc_cutoff)
 
         print("\n--- Saving Summaries ---")
-        self.save_summary(cutoffs=cutoffs)
+        if flat:
+            self.save_summary(faceted=False)
+        else:
+            self.save_summary(cutoffs=cutoffs)
 
         print("\n--- Running Statistics ---")
-        self.stats(cutoffs=cutoffs, save=True)
+        if flat:
+            self.flat_stats()
+        else:
+            self.stats(cutoffs=cutoffs, save=True)
 
         print("\n--- Saving Plots ---")
         self.save_plots(cutoffs=cutoffs)
+        if flat:
+            self._remove_window_plots()
 
-        self._verify_output_manifest()
+        self._verify_output_manifest(flat=flat)
 
         print(f"\n=== Done. Outputs written to: {self.analysis_path} ===")
 
-    def _verify_output_manifest(self) -> None:
+    @staticmethod
+    def _remove_earlier(paths, why: str) -> None:
+        """Remove each of *paths* that exists, saying so; a file that cannot
+        be removed is a warning, never the run's failure."""
+        for path in paths:
+            try:
+                os.remove(path)
+            except FileNotFoundError:
+                continue
+            except OSError as err:
+                print(f"Warning: could not remove {path} ({why}): {err}")
+                continue
+            print(f"Removed: {path} ({why})")
+
+    def _remove_window_plots(self) -> None:
+        """Remove the faceted plots an earlier run left in ``analysis/`` and
+        ``qc/``: those of :meth:`save_plots` (``<name>_<plot>_facet.png``,
+        ``…_facet_2.png``) and of :meth:`run_qc`
+        (``<name>_qc_<metric>_facet.png``)."""
+        name = glob.escape(self.arena.experiment_name)
+        found: list[str] = []
+        for folder, pattern in ((self.analysis_path, f"{name}_*_facet.png"),
+                                (self.analysis_path, f"{name}_*_facet_[0-9]*.png"),
+                                (self.qc_path, f"{name}_qc_*_facet.png")):
+            found += glob.glob(os.path.join(glob.escape(str(folder)), pattern))
+        self._remove_earlier(sorted(set(found)),
+                             "an earlier faceted plot, which this flat run replaces")
+
+    @contextmanager
+    def _without_windows(self):
+        """Inside the block the experiment has no time windows; afterwards
+        its own are back."""
+        kept = self.facet_cutoffs
+        self.facet_cutoffs = None
+        try:
+            yield
+        finally:
+            self.facet_cutoffs = kept
+
+    def _verify_output_manifest(self, flat: bool = False) -> None:
         """Warn if the Experiment Type declared data outputs it did not produce.
 
         Each Experiment Type declares the files it is expected to write
         (``output_manifest``); this checks they exist after a run. Empty for a
-        Custom Experiment, which declares nothing.
+        Custom Experiment, which declares nothing. A *flat* run writes no
+        faceted file, and its statistics as ``_Stats_flat.txt``.
         """
         manifest = self.experiment_type.output_manifest()
+        if flat:
+            manifest = ["_Stats_flat.txt" if suffix == "_Stats.txt" else suffix
+                        for suffix in manifest if "_Facet" not in suffix]
         if not manifest:
             return
         name = self.arena.experiment_name

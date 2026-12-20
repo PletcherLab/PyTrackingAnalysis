@@ -86,9 +86,10 @@ again brings the open one forward, so two windows never save over each other.
 
 **Top bar — script switcher.** A drop-down of every script in the file, plus
 three small buttons: **new** (create a named empty script), **rename**, and
-**delete** (with confirmation). The path bar below shows the YAML file being
-edited and an amber `● unsaved changes` indicator when there are unsaved
-edits.
+**delete** (with confirmation). A new script cannot be saved until it has a
+step, and no two scripts in a file may share a name. The path bar below shows
+the YAML file being edited and an amber `● unsaved changes` indicator when
+there are unsaved edits.
 
 **Palette (left).** Every available action as a tile, grouped by category
 (Load, QC, Analyze, Plots). Plot actions are filtered to the project's
