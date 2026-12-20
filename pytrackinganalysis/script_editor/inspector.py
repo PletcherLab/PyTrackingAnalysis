@@ -7,7 +7,6 @@ whenever any widget fires its edit signal.
 
 from __future__ import annotations
 
-from pathlib import Path
 from typing import Any
 
 from PyQt6.QtCore import Qt, pyqtSignal
@@ -33,7 +32,7 @@ from PyQt6.QtWidgets import (
 from labkit.ui.icons import icon
 from labkit.ui.theme import Category, category_color
 from .. import ui as _pytrack_ui  # noqa: F401 - pyTrack's choices for the kit
-from .actions import ACTIONS, Action, ParamSpec
+from .actions import Action, ParamSpec
 
 
 class Inspector(QWidget):
@@ -114,7 +113,8 @@ class Inspector(QWidget):
     # ------------------------------------------------------------------
 
     def set_experiment_type(self, exp_type: str | None) -> None:
-        """Affects the ``plot`` action's method dropdown, etc."""
+        """The tracking type the steps on show run on, which their check
+        reads. A step on show is drawn again so its check follows it."""
         if exp_type != self._experiment_type:
             self._experiment_type = exp_type
             # If something is currently selected, re-render it so choices update.
@@ -258,13 +258,25 @@ class Inspector(QWidget):
 
         if spec.kind == "choice":
             w = QComboBox()
-            choices = list(spec.choices or ())
-            w.addItems(choices)
+            choices = [str(c) for c in (spec.choices or ())]
+            for choice in choices:
+                w.addItem(choice, choice)
+            if value is None:
+                value = spec.default
             if value is not None and str(value) in choices:
-                w.setCurrentText(str(value))
+                w.setCurrentIndex(choices.index(str(value)))
+            elif value is not None:
+                ## A value the list does not hold (typed by hand, or a choice
+                ## since retired) is shown as it is and kept. Shown as the
+                ## first choice, it was written back as that choice on the
+                ## next edit of the step, unasked; the step's check says what
+                ## is wrong with it.
+                shown = str(value) if str(value) else "(blank)"
+                w.addItem(f"{shown} (not one of the choices)", value)
+                w.setCurrentIndex(w.count() - 1)
             elif choices:
                 w.setCurrentIndex(0)
-            w.currentTextChanged.connect(lambda _: self._validate_and_emit())
+            w.currentIndexChanged.connect(lambda _: self._validate_and_emit())
             return w
 
         if spec.kind == "path":
@@ -359,7 +371,8 @@ class Inspector(QWidget):
         if spec.kind == "float":
             return float(widget.value())
         if spec.kind == "choice":
-            return widget.currentText()
+            data = widget.currentData()
+            return data if data is not None else widget.currentText()
         if spec.kind == "path":
             edit = widget.findChild(QLineEdit, "pathField")
             return edit.text() if edit is not None else ""

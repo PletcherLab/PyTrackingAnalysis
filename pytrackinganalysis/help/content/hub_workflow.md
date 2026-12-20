@@ -41,7 +41,7 @@ The Project panel contains three cards, in the order the work happens: the Proje
 - **Removed regions...** - declare the tracking regions the experimenter removed, so their flies leave the figures, statistics and summary CSVs.
 - **Script** picker, at the bottom - run the built-in **Report pipeline** or **Standard pipeline**, or saved Project Scripts.
 
-For a custom sequence, use **Edit scripts...** and make a Project Script. Scripts can run lower-level steps such as replicate analysis, Combined Analysis, publication figure rendering, report creation, AI narrative, or a named Experiment Script in every replicate.
+For a custom sequence, use **Edit scripts...** and make a Project Script. Its steps are this card's own: create / update the Project report (which analyzes every replicate and pools them), render publication figures, write the AI narrative, check the design, or run a named Experiment Script in every replicate. **Run script** unloads the loaded replicate first, as **Create report** does, because the run rewrites the replicates' analysis.
 
 ## Experiment panels
 
