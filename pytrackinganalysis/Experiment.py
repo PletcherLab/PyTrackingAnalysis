@@ -1457,10 +1457,19 @@ class Experiment:
                                    "_Summary_Facet_PerFly.csv")
             if copy_to_clipboard:
                 summary_facet.to_clipboard(index=False, na_rep='NA')
-        elif not faceted:
-            print("Faceted summary not written: this summary is flat.")
         else:
-            print("Skipping faceted summary (facet_cutoffs not set in config or as argument).")
+            if not faceted:
+                print("Faceted summary not written: this summary is flat.")
+            else:
+                print("Skipping faceted summary (facet_cutoffs not set in config or as argument).")
+            ## The summaries in analysis/ are one set: a faceted summary an
+            ## earlier run left would sit beside this one, and a Project
+            ## would pool it (combined_frames reads it).
+            name = self.arena.experiment_name
+            self._remove_earlier(
+                [os.path.join(self.analysis_path, f"{name}{suffix}")
+                 for suffix in ("_Summary_Facet.csv", "_Summary_Facet_PerFly.csv")],
+                "an earlier faceted summary, which this one replaces")
 
         return summary, summary_facet
 
@@ -2794,13 +2803,25 @@ class Experiment:
         if not faceted:
             if cutoffs is not None:
                 raise ValueError("A flat analysis takes no cutoffs.")
+            if self.facet_cutoffs is None:
+                ## Without windows the flat analysis is the analysis itself,
+                ## a DDrop Experiment's among them: its _Stats.txt as ever.
+                self._run_pipeline(None, qc_cutoff)
+                return
             with self._without_windows():
-                self.run_analysis(qc_cutoff=qc_cutoff)
+                self._run_pipeline(None, qc_cutoff, flat=True)
             return
-        cutoffs = self._resolve_cutoffs(cutoffs)
+        self._run_pipeline(self._resolve_cutoffs(cutoffs), qc_cutoff)
 
+    def _run_pipeline(self, cutoffs, qc_cutoff: float, *, flat: bool = False) -> None:
+        """:meth:`run_analysis`'s steps. *flat* is a whole-recording run of an
+        experiment that has windows: its statistics go to ``_Stats_flat.txt``,
+        so the windowed ``_Stats.txt`` is never overwritten with flat ones,
+        and the faceted summary and plots an earlier run left are removed,
+        so that nothing pools or shows them beside this run's."""
         name = self.arena.experiment_name
-        print(f"=== Running analysis for: {name} ===\n")
+        print(f"=== Running analysis for: {name}"
+              f"{' (flat: the whole recording)' if flat else ''} ===\n")
 
         ## Record when this run began, with which cutoffs and tracking type,
         ## and where the recording was read from (ADR-0018).
@@ -2821,17 +2842,53 @@ class Experiment:
         self.run_qc(cutoffs=cutoffs, qc_cutoff=qc_cutoff)
 
         print("\n--- Saving Summaries ---")
-        self.save_summary(cutoffs=cutoffs)
+        if flat:
+            self.save_summary(faceted=False)
+        else:
+            self.save_summary(cutoffs=cutoffs)
 
         print("\n--- Running Statistics ---")
-        self.stats(cutoffs=cutoffs, save=True)
+        if flat:
+            self.flat_stats()
+        else:
+            self.stats(cutoffs=cutoffs, save=True)
 
         print("\n--- Saving Plots ---")
         self.save_plots(cutoffs=cutoffs)
+        if flat:
+            self._remove_window_plots()
 
-        self._verify_output_manifest()
+        self._verify_output_manifest(flat=flat)
 
         print(f"\n=== Done. Outputs written to: {self.analysis_path} ===")
+
+    @staticmethod
+    def _remove_earlier(paths, why: str) -> None:
+        """Remove each of *paths* that exists, saying so; a file that cannot
+        be removed is a warning, never the run's failure."""
+        for path in paths:
+            try:
+                os.remove(path)
+            except FileNotFoundError:
+                continue
+            except OSError as err:
+                print(f"Warning: could not remove {path} ({why}): {err}")
+                continue
+            print(f"Removed: {path} ({why})")
+
+    def _remove_window_plots(self) -> None:
+        """Remove the faceted plots an earlier run left in ``analysis/`` and
+        ``qc/``: those of :meth:`save_plots` (``<name>_<plot>_facet.png``,
+        ``…_facet_2.png``) and of :meth:`run_qc`
+        (``<name>_qc_<metric>_facet.png``)."""
+        name = glob.escape(self.arena.experiment_name)
+        found: list[str] = []
+        for folder, pattern in ((self.analysis_path, f"{name}_*_facet.png"),
+                                (self.analysis_path, f"{name}_*_facet_[0-9]*.png"),
+                                (self.qc_path, f"{name}_qc_*_facet.png")):
+            found += glob.glob(os.path.join(glob.escape(str(folder)), pattern))
+        self._remove_earlier(sorted(set(found)),
+                             "an earlier faceted plot, which this flat run replaces")
 
     @contextmanager
     def _without_windows(self):
@@ -2844,14 +2901,18 @@ class Experiment:
         finally:
             self.facet_cutoffs = kept
 
-    def _verify_output_manifest(self) -> None:
+    def _verify_output_manifest(self, flat: bool = False) -> None:
         """Warn if the Experiment Type declared data outputs it did not produce.
 
         Each Experiment Type declares the files it is expected to write
         (``output_manifest``); this checks they exist after a run. Empty for a
-        Custom Experiment, which declares nothing.
+        Custom Experiment, which declares nothing. A *flat* run writes no
+        faceted file, and its statistics as ``_Stats_flat.txt``.
         """
         manifest = self.experiment_type.output_manifest()
+        if flat:
+            manifest = ["_Stats_flat.txt" if suffix == "_Stats.txt" else suffix
+                        for suffix in manifest if "_Facet" not in suffix]
         if not manifest:
             return
         name = self.arena.experiment_name

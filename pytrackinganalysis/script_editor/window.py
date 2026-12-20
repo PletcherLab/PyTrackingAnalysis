@@ -91,9 +91,16 @@ class ScriptEditorWindow(QMainWindow):
 
     scriptsSaved = pyqtSignal(str)
 
-    def __init__(self, config_path: str | Path, parent: QWidget | None = None) -> None:
+    def __init__(self, config_path: str | Path, parent: QWidget | None = None,
+                 *, experiment_dir: str | Path | None = None) -> None:
         super().__init__(parent)
         self._config_path = Path(config_path).expanduser().resolve()
+        #: The folder a script's paths are read from when it runs: the
+        #: experiment's. That is the config's own folder, except for an
+        #: analysis member, whose config is its run's (ADR-0020) while its
+        #: scripts run in the member folder, which the caller then names.
+        self._experiment_dir = (Path(experiment_dir).expanduser().resolve()
+                                if experiment_dir else self._config_path.parent)
         self.setWindowTitle(f"{APP_NAME} — Script Editor — {self._config_path.name}")
         self.resize(1400, 860)
 
@@ -356,8 +363,8 @@ class ScriptEditorWindow(QMainWindow):
                 pass
         self._inspector.set_choices(choices)
         # A folder picked with a path field's browse button is written
-        # relative to the config's own folder (M10).
-        self._inspector.set_base_folder(self._config_path.parent)
+        # relative to the folder the script reads it from (M10).
+        self._inspector.set_base_folder(self._experiment_dir)
 
         # The canvas warning triangles were painted before the tracking type
         # was known; repaint them so they agree with the inspector banner and

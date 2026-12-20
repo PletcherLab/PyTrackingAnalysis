@@ -834,3 +834,110 @@ def test_c4_the_hubs_flat_pairwise_keeps_only_its_own_threads_output(
     assert text.strip()
     assert "ANOTHER THREAD" not in text
     assert not hasattr(hub_module, "_run_pairwise_flat")
+
+
+# ---------------------------------------------------------------------------
+# From the contract review of bs-a3
+# ---------------------------------------------------------------------------
+
+def test_m6_a_create_report_step_saved_with_its_old_cutoffs_still_runs(
+        tmp_path, monkeypatch):
+    """create_report had cutoffs and qc_cutoff until 2026-04-25 (410290c):
+    a script saved then is not refused now."""
+    assert actions.validation_issues(
+        [_step("create_report", cutoffs=[2, 4], qc_cutoff=0.9)], None) == []
+    root = write_project(tmp_path / "rec")
+    exp = Experiment(str(root))
+    monkeypatch.setattr(exp, "create_report", lambda: str(root / "rec_report.pdf"))
+    _ctx, log = _run(root, _step("create_report", cutoffs=[2, 4]), exp=exp)
+    assert any("'cutoffs'" in line and "ignored" in line for line in log), log
+
+
+def test_m10_a_members_browsed_path_is_read_from_the_member_folder(
+        qapp, tmp_path, monkeypatch):
+    """An analysis member's config is its run's, in another folder; its
+    script's Load path is read from the member folder, so a browsed one is
+    written relative to that."""
+    from PyQt6.QtWidgets import QFileDialog, QLineEdit, QMessageBox, QPushButton
+
+    from pytrackinganalysis.apps.config_editor import ConfigEditorWindow
+    from test_member_names_config import analysis_dir, pointer
+    from test_referenced_data import RUN1, make_run, managed_root
+
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
+    for kind in ("warning", "critical", "information", "question"):
+        monkeypatch.setattr(QMessageBox, kind, staticmethod(
+            lambda *_a, **_k: QMessageBox.StandardButton.Ok))
+    store = managed_root(tmp_path)
+    run = make_run(store, RUN1, regions=("T_1", "T_2"))
+    analysis = analysis_dir(store)
+    member = pointer(analysis / RUN1, RUN1)
+    other = analysis / "Other"
+    other.mkdir()
+    monkeypatch.setattr(QFileDialog, "getExistingDirectory",
+                        lambda *_args: str(other))
+
+    window = ConfigEditorWindow(str(member))
+    try:
+        assert Path(window._current_path).resolve() == (
+            run / "tracking_config.yaml").resolve()
+        window._launch_script_editor()
+        inspector = window._script_editor._inspector
+        inspector.show_step(0, actions.ACTIONS["load_experiment"], {"path": ""})
+        field = inspector._widgets_by_name["path"]
+        field.findChild(QPushButton).click()
+        written = field.findChild(QLineEdit, "pathField").text()
+        assert written == "../Other"
+        # Where the run reads it: from the member folder.
+        assert Path(actions.load_experiment_path(written, member)).resolve() \
+            == other.resolve()
+    finally:
+        if window._script_editor is not None:
+            window._script_editor.close()
+        window.close()
+
+
+def test_w1_a_flat_run_keeps_the_windowed_statistics_and_writes_its_own(
+        tmp_path):
+    root = write_project(tmp_path / "rec")               # facet_cutoffs [2, 4]
+    exp = Experiment(str(root))
+    exp.run_analysis()
+    windowed = (root / "analysis" / "Synthetic_Stats.txt").read_text(
+        encoding="utf-8")
+    exp.run_analysis(faceted=False)
+    assert (root / "analysis" / "Synthetic_Stats.txt").read_text(
+        encoding="utf-8") == windowed
+    assert (root / "analysis" / "Synthetic_Stats_flat.txt").read_text(
+        encoding="utf-8").strip()
+
+
+def _window_files(root) -> list[str]:
+    return [name for folder in ("analysis", "qc")
+            for name in sorted(p.name for p in (Path(root) / folder).iterdir())
+            if "facet" in name.lower()]
+
+
+def test_w1_a_flat_run_leaves_no_earlier_faceted_file_for_a_project_to_pool(
+        tmp_path):
+    project = _project_of_recordings(tmp_path / "P")
+    for rep in ("Rep1", "Rep2"):
+        Experiment(str(project / rep)).run_analysis()
+    assert "Synthetic_Summary_Facet.csv" in _window_files(project / "Rep1")
+    assert any(name.endswith("_facet.png") for name in _window_files(project / "Rep1"))
+
+    Experiment(str(project / "Rep1")).run_analysis(faceted=False)
+    assert _window_files(project / "Rep1") == []
+    _summary, facet, _excluded, missing = prj.Project(str(project)).combined_frames()
+    assert missing == ["Rep1"]
+    assert set(facet["Experiment"]) == {"Rep2"}
+
+
+def test_w1_a_flat_summary_removes_an_earlier_faceted_one(tmp_path):
+    """What the Hub's flat Summarize calls: the summaries in analysis/ are
+    always one set."""
+    root = write_project(tmp_path / "rec")
+    exp = Experiment(str(root))
+    exp.save_summary()
+    assert "Synthetic_Summary_Facet.csv" in _analysis(root)
+    exp.save_summary(faceted=False)
+    assert "Synthetic_Summary_Facet.csv" not in _analysis(root)

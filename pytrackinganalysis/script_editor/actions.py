@@ -788,7 +788,9 @@ def _build_actions() -> dict[str, Action]:
             icon_name="report",
             params=(),
             execute_fn=_exec_create_report,
-            retired_params=("qc_cutoff",),
+            ## Its settings until 2026-04-25 (410290c): a script saved then
+            ## still runs, with a note that they are ignored.
+            retired_params=("qc_cutoff", "cutoffs"),
         ),
     }
 
