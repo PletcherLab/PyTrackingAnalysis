@@ -667,7 +667,9 @@ def test_the_hub_opens_under_the_badge(qapp, no_dialogs, monkeypatch):
     opened = []
     monkeypatch.setattr(hub_module.HubWindow, "show", lambda self: opened.append(self))
     monkeypatch.setattr(hub_module, "apply_theme", lambda *args, **kwargs: None)
-    monkeypatch.setattr(QApplication, "exec", staticmethod(lambda: 0))
+    # No event loop, and the window is not deleted as run_event_loop would once the
+    # loop returned: the test looks at it after main() (EXIT_CRASH_PLAN).
+    monkeypatch.setattr(hub_module, "run_event_loop", lambda app: 0)
     monkeypatch.setattr(sys, "argv", ["pytrack"])
     monkeypatch.delenv("LABHUB_PERSON", raising=False)
     icon_before, desktop_file_before = qapp.windowIcon(), qapp.desktopFileName()
@@ -708,7 +710,9 @@ def test_every_window_logs_an_uncaught_error_instead_of_aborting(
     monkeypatch.setattr(getattr(module, window_class), "show",
                         lambda self: opened.append(self))
     monkeypatch.setattr(module, "apply_theme", lambda *args, **kwargs: None)
-    monkeypatch.setattr(QApplication, "exec", staticmethod(lambda: 0))
+    # No event loop, and the window is not deleted as run_event_loop would once the
+    # loop returned: the test looks at it after main() (EXIT_CRASH_PLAN).
+    monkeypatch.setattr(module, "run_event_loop", lambda app: 0)
     monkeypatch.setattr(sys, "argv", [f"pytrack-{module_name}"])
     monkeypatch.delenv("LABHUB_PERSON", raising=False)
     monkeypatch.chdir(tmp_path)               # no tracking_config.yaml here
@@ -836,6 +840,72 @@ def test_every_program_takes_the_badge_and_the_windows_app_id():
         assert "configure_identity(app)" in main, name
         assert (main.index("QApplication(") < main.index("configure_identity(app)")
                 < main.index("win = ")), name
+
+
+def test_every_program_deletes_its_windows_before_python_ends():
+    """Every program that runs an event loop runs it through pyLabKit's
+    ``run_event_loop``, which deletes the windows left behind once the loop
+    returns. With ``app.exec()`` alone they went in Qt's teardown, and now and
+    then the process ended in a segmentation fault (exit 139) after the loop had
+    returned 0 (the Lab Hub's ``docs/EXIT_CRASH_PLAN.md``)."""
+    import re
+    from pathlib import Path
+
+    import pytrackinganalysis
+    from pytrackinganalysis import apps
+
+    package = Path(pytrackinganalysis.__file__).parent
+    loops = {}
+    for path in package.rglob("*.py"):
+        source = path.read_text(encoding="utf-8")
+        if re.search(r"\bapp\.exec(_)?\(\)", source) or "run_event_loop(" in source:
+            loops[path.relative_to(package).as_posix()] = source
+    assert set(loops) == {
+        "apps/hub.py", "apps/config_editor.py", "apps/qc_viewer.py", "apps/plot_editor.py"}
+    for name, source in loops.items():
+        assert not re.search(r"\bapp\.exec(_)?\(\)", source), name
+        assert "from labkit.gui_env import" in source and "run_event_loop" in source, name
+        main = source[source.index("def main() -> int:"):]
+        assert "return run_event_loop(app)" in main, name
+    assert Path(apps.__file__).parent == package / "apps"
+
+
+def test_a_program_returns_the_loops_code_and_deletes_its_window(monkeypatch, tmp_path):
+    """Behaviourally, for the Config Editor: ``main()`` returns what the event loop
+    returned, and its window is deleted before ``main()`` comes back."""
+    import sys
+
+    from PyQt6 import sip
+    from PyQt6.QtWidgets import QApplication
+
+    from pytrackinganalysis.apps import config_editor
+
+    app = QApplication.instance()
+    made = []
+    real = config_editor.ConfigEditorWindow
+
+    def window(*args, **kwargs):
+        win = real(*args, **kwargs)
+        made.append(win)
+        return win
+
+    def exec_():
+        for win in made:
+            win.close()
+        return 7
+
+    monkeypatch.setattr(config_editor, "ConfigEditorWindow", window)
+    monkeypatch.setattr(config_editor, "apply_theme", lambda *a, **k: None)
+    monkeypatch.setattr(config_editor, "install_excepthook", lambda *a, **k: None)
+    monkeypatch.setattr(app, "exec", exec_)
+    monkeypatch.setattr(sys, "argv", ["pytrack-config", str(tmp_path), "--person="])
+    monkeypatch.setattr(app, "setDesktopFileName", lambda name: None)
+    # Only this test's window is offered for deletion, not the windows other
+    # tests in the session still hold.
+    monkeypatch.setattr(QApplication, "topLevelWidgets", staticmethod(lambda: list(made)))
+    assert config_editor.main() == 7
+    assert len(made) == 1
+    assert sip.isdeleted(made[0])
 
 
 def test_the_windows_app_id_is_set_on_windows_only_and_never_raises(monkeypatch):

@@ -89,7 +89,9 @@ def test_the_reader_lists_every_topic_in_order(reader):
 def test_a_help_button_opens_the_reader_at_its_topic(reader):
     btn = HelpButton("outputs", tooltip="Outputs help")
     assert btn.toolTip() == "Outputs help"
-    assert btn.size().width() == 18
+    # 27 px: half as large again as the 18 it was (the Lab Hub's HELP_REFRESH_PLAN).
+    assert btn.size().width() == 27
+    assert btn.size().height() == 27
     btn.click()
     assert help_window().current == "outputs"
 

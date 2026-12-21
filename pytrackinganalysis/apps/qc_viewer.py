@@ -27,7 +27,7 @@ import sys
 from pathlib import Path
 from typing import Optional
 
-from labkit.gui_env import sanitize_input_method_environment
+from labkit.gui_env import run_event_loop, sanitize_input_method_environment
 
 sanitize_input_method_environment()
 
@@ -776,7 +776,7 @@ def main() -> int:
     win = QcViewerWindow(initial_project=initial)
     install_excepthook(win._log_issue, owner=win, message=ERROR_HEADING)
     win.show()
-    return app.exec()
+    return run_event_loop(app)
 
 
 if __name__ == "__main__":

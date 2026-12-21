@@ -15,7 +15,7 @@ import os
 import sys
 import time
 
-from labkit.gui_env import sanitize_input_method_environment
+from labkit.gui_env import run_event_loop, sanitize_input_method_environment
 
 sanitize_input_method_environment()
 
@@ -977,7 +977,7 @@ def main() -> int:
     win = PlotEditorWindow(initial_path=initial)
     install_excepthook(status_bar(win), owner=win, message=status_bar_message)
     win.show()
-    return app.exec()
+    return run_event_loop(app)
 
 
 if __name__ == "__main__":

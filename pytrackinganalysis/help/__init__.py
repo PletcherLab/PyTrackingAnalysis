@@ -52,10 +52,10 @@ TOPBAR_HELP_TIP = "Getting started and in-app documentation"
 
 
 class HelpButton(_button.HelpButton):
-    """The ``?`` beside a card, a tab or a form: pyLabKit's, at pyTrack's 18 px."""
+    """The ``?`` beside a card, a tab or a form: pyLabKit's, at pyTrack's 27 px."""
 
     def __init__(self, ref: str, parent=None, *, tooltip: str | None = None) -> None:
-        super().__init__(ref, parent, tooltip=tooltip, size=18)
+        super().__init__(ref, parent, tooltip=tooltip, size=27)
 
 
 def topbar_help_button(topic_id: str = "getting_started", parent=None):
