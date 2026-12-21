@@ -10,6 +10,7 @@ A **removed region** is a tracking region you declare out of the analysis, with 
 |-------|-------------|--------|
 | Low-transition exclusion (`min_transitions`) | The pipeline | Removes the fly from every result. Valence only |
 | Low-movement flag (`min_movement`) | The pipeline | Reports the fly, never removes it. Valence only |
+| Low-tracking exclusion (`min_valid_fraction`) | The pipeline | Removes the Pair, both flies, from every result. Paired Open Field only |
 | **Removed region** | **You** | Removes every fly in the region from every result. Any experiment type |
 
 ## What a removal means
@@ -84,7 +85,7 @@ Choosing a folder never applies anything by itself: browsing a colleague's batch
 
 Applying is additive and safe to repeat. A region already declared keeps the reason it has; if the sheet disagrees, the row is reported as a **conflict** and your existing wording is kept, because the sheet is re-applied on every batch run. Deleting a row from the sheet does not un-remove anything - untick it in the window.
 
-Every row is reported: `applied`, `already declared`, `conflict`, `unknown project`, `unknown experiment`, `unknown region`, `incomplete`. Nothing here aborts a run, so check the log for rows that did nothing.
+Every row is reported: `applied`, `already declared`, `conflict`, `unknown project`, `unknown experiment`, `unknown region`, `incomplete`. A sheet never writes into a run folder in the lab's labdata store (it holds `run.yaml`) or over a `removed_regions.yaml` that cannot be read: that experiment is named in the log, with the reason, and nothing is written there. Nothing here aborts a run, so check the log for rows that did nothing.
 
 ## What it does to the results
 
@@ -107,7 +108,7 @@ Declaring a removal does not rewrite results already on disk. A replicate whose 
 
 ## Where removals are reported
 
-- **`analysis/<name>_Excluded.csv`** - one row per fly, with a `Reason` column: `Removed: <your text>`, `Low transitions`, or both. Written even when empty.
+- **`analysis/<name>_Excluded.csv`** - one row per fly, with a `Reason` column: `Removed: <your text>`, `Low transitions`, or both. Written even when empty. A script's **Filter trackers by quality** or **Filter trackers by region** step adds rows of its own, `Script filter: <why>`, for the trackers it left out. The filter lasts only for its script, but the files written while it held keep those rows.
 - **`analysis/<name>_Stats.txt`** - a preamble line naming the counts by cause, plus a warning for any declaration that matched nothing.
 - **The experiment report** - `Excluded flies: 4 (3 removed, 1 low transitions)` on the cover, and an **Excluded flies** table before any result, listing fly, region, treatment, transitions and reason, with a footnote per unmatched declaration.
 - **The Project report** - `7 (4 removed)` in the per-replicate table (red, `re-run needed`, when stale) and an **Excluded flies** table covering every replicate.

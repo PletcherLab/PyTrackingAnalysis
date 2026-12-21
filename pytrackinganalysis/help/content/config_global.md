@@ -8,7 +8,7 @@ The **Experiment type**, **Tracking type**, **Tracking rig** and the design fact
 
 An **Experiment Type** is a named assay bundle. For example, **Valence Experiment** fixes the tracking type to two-choice tracking, constrains the rig to Arena Max, Colosseum, or Small Arena, requires Light and NoLight counting regions, supplies default phases, and adds Valence-specific quality criteria.
 
-Choose **Custom** when you want the older freeform behavior driven directly by `tracking_type`.
+The types are **Valence Experiment**, **Paired Open Field Experiment** (two flies of one treatment per region of an open arena; the Pair is the unit), **DDrop Experiment** (a climbing assay of trials; see **DDrop trials and flies**) and **Custom**. Choose **Custom** when you want the older freeform behavior driven directly by `tracking_type`.
 
 ## Tracking type
 
@@ -18,15 +18,18 @@ For Custom experiments, choose the analysis mode that matches the DTrack data:
 - `TWOCHOICETRACKER` - preference index, percentage, transitions, distance
 - `XCHOICETRACKER` - adjusted X position plus distance
 - `PAIRWISEINTERACTIONTRACKER` - proximity interactions plus distance
+- `DDROPTRACKER` - the D-Drop Tracker: one file per trial, the fly as the unit (the DDrop Experiment type fixes it)
 - `COUNTER`, `TWOCHOICECOUNTER`, `PAIRWISEINTERACTIONCOUNTER` - occupancy-based modes with no continuous identity between frames
+
+The dropdown shows each as a name (**Tracker**, **Two Choice Tracker**, ...) and saves the value above. It also lists **Centrophobism Tracker** (`CENTROPHOBISMTRACKER`), which an experiment cannot be analysed with yet: loading one stops with "Invalid tracking type". Centrophobism is measured by the Paired Open Field Experiment instead.
 
 Typed experiments may lock this field because the type owns it.
 
 ## Tracking rig
 
-The rig sets calibration defaults such as frames per second and millimeters per pixel. Presets include `small_arena`, `arena_max`, `colosseum`, `obscura`, and `movie`. The `movie` rig has no preset calibration, so `fps` and `mm_per_pixel` are required.
+The rig sets calibration defaults such as frames per second and millimeters per pixel. Presets include `small_arena`, `arena_max`, `colosseum`, `obscura`, `movie` and `ddrop` (the DDrop chamber). The `movie` rig has no preset calibration, so `fps` and `mm_per_pixel` are required.
 
-Some Experiment Types constrain the allowed rigs. Valence accepts Arena Max (36 wells) and Colosseum (24 or 18 — new configs are laid out with 24), and the Config Editor can lay out the matching plate automatically. The layout includes the plate's **geometry**, not just its region names: on Arena Max the first 18 wells come out with an **X multiplier** of `-1` because they face the other way. See **Tracking and counting regions** for the full plate.
+Some Experiment Types constrain the allowed rigs. Valence accepts Arena Max (36 wells), Colosseum (24 or 18 — new configs are laid out with 24) and Small Arena (6 wells); Paired Open Field accepts Small Arena, Arena Max, Colosseum or Movie; DDrop takes only `ddrop`. For Valence the Config Editor can lay out the matching plate automatically. The layout includes the plate's **geometry**, not just its region names: on Arena Max the first 18 wells come out with an **X multiplier** of `-1` because they face the other way. See **Tracking and counting regions** for the full plate.
 
 ## Data folder
 

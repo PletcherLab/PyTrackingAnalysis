@@ -428,7 +428,8 @@ Percentage are instead **tested against indifference** (0 and 0.5) — pooled,
 with a mixed-model companion when there are two or more replicates (§7).
 A parent folder from the retired batch-over-experiments mode
 becomes a Project by writing a `project.yaml`
-into it (the Hub's **Create project** button does exactly that).
+into it (the Hub's **Initialize existing directory…** button does exactly
+that, inferring the design from the first replicate that has a config; §8.1).
 
 `project.yaml` may also hold two script sections (see §8.3): `scripts:` —
 **Project Scripts**, step lists of project-level actions — and
@@ -478,6 +479,11 @@ Check at any time with **Validate YAMLs**, on its own row at the bottom of the
 Project panel's **Create/Load** card.  With a Project selected it validates
 the `project.yaml` and every replicate's `tracking_config.yaml` in one pass; parse errors and semantic problems are
 reported per file in the Output and Errors tabs, with a total at the end.
+It checks the scripts too, as a run checks them before its first step: each
+config's own `scripts:`, and the `project.yaml`'s Project Scripts and
+`experiment_scripts:` (a `project.yaml` with no Project Script is reported,
+because a Batch Run cannot run it).  With a single experiment loaded instead
+of a Project, it checks that one config.
 
 ### 4.1 `global` — required fields
 
@@ -502,13 +508,14 @@ global:
 
 | Value | What it fixes |
 |-------|---------------|
-| `Valence` | Two-choice light-preference assay. Tracking type `TWOCHOICETRACKER`; **Light/NoLight** counting regions (in that order, so positive PI = light-preference); phases **Acclimation (0–10) / Experiment (10–70) / Cooldown (70+)**; rig must be `arena_max` (36 regions, `T_0`–`T_35`), `colosseum` (24 regions, `T_0`–`T_23`), or `small_arena` (6 regions, `T_0`–`T_5`, one 6-well unit per recording); calibration from the rig preset only. |
+| `Valence` | Two-choice light-preference assay. Tracking type `TWOCHOICETRACKER`; **Light/NoLight** counting regions (in that order, so positive PI = light-preference); phases **Acclimation (0–10) / Experiment (10–70) / Cooldown (70+)**; rig must be `arena_max` (36 regions, `T_0`–`T_35`), `colosseum` (24 regions, `T_0`–`T_23`, or 18, `T_0`–`T_17`; a plate laid out from scratch gets 24), or `small_arena` (6 regions, `T_0`–`T_5`, one 6-well unit per recording); calibration from the rig preset only. |
 | `PairedOpenField` | Two flies of the same treatment per region of an open arena: social behaviour (proximity, Encounters) plus general health and behaviour (movement, walking, centrophobism, exploration). Tracking type `PAIRWISEINTERACTIONTRACKER`; the **Pair** is the unit of every result; phases **Acclimation / Experiment / Cooldown** (10, 70 by default); rig `small_arena`, `arena_max`, `colosseum` (preset calibration only) or `movie` (`fps` and `mm_per_pixel` required); regions are whatever the data holds; interaction distances default to `[4, 8, 10]` mm. See §4.1.1 and `docs/adr/0013`–`0016`. |
 | `DDrop` | Negative geotaxis: a chamber of tubes, one fly per tube, knocked down and filmed while the flies climb. Tracking type `DDROPTRACKER`; each drop is a **trial** with its own `<name>_Data_<N>.csv`; the **fly** is the unit of every result, its trials averaged; no phases (`facet_cutoffs` is refused); no counting regions, and no `min_transitions` or `min_movement` (unused, so a config that sets them is told they are ignored); rig `ddrop` (0.079 mm/pixel, overridable). See §4.1.2 and `docs/adr/0022`, `0025`. |
 
 For a type whose plate is fixed by the rig (like Valence), the Config Editor
 lays out the exact tracking regions when you choose the rig — 36 rows for Arena
-Max, 24 for Colosseum — and a typed config is checked to have exactly that set.
+Max, 24 for Colosseum (18 also validates: delete the last six rows), 6 for
+the Small Arena — and a typed config is checked to have exactly that set.
 You still assign each region's treatment; the region names and count are fixed.
 (When the design admits only one treatment, the plate is laid out already
 assigned to it — see §4.2.)
@@ -745,6 +752,7 @@ unrecognized value is an error that lists the valid choices.
 | `XCHOICETRACKER` | Multi-region assay along a linear axis — computes adjusted X position |
 | `PAIRWISEINTERACTIONTRACKER` | Proximity-based interaction scoring between pairs of tracked animals |
 | `DDROPTRACKER` | Climbing in tubes, one file per drop (trial) — see §4.1.2 |
+| `CENTROPHOBISMTRACKER` | Listed in the Config Editor's **Tracking type** box, but no analysis is built for it yet: an experiment set to it does not load (*Invalid tracking type*). For centrophobism, use a Paired Open Field experiment (§4.1.1) |
 | `COUNTER` | Frame-count based occupancy (no continuous position) |
 | `TWOCHOICECOUNTER` | Counter-based two-region choice — PI and percentage |
 | `PAIRWISEINTERACTIONCOUNTER` | Counter-based pairwise interaction scoring |
@@ -1129,9 +1137,9 @@ global:
 | `experimenter` | Who ran it, as you write it. |
 | `series` | A name shared by replicate recordings of the same question. |
 | `organism`, `age_at_start` | Text. |
-| `sex` | A list of words (`[female, male]`); one word is read as a list of one. |
+| `sex` | A list of words (`[female, male]`); one word is read as a list of one.  The About tab writes one of `female`, `male`, `hermaphrodite` or `mixed`. |
 | `genotype` | The flies' genotype: one from the lab's list, saved by its ID (`GEN-0012`), a name typed, or `mixed` when the recording holds more than one. |
-| `protocol` | `name`, `version`, `link`; plain text is read as the name. |
+| `protocol` | `name`, `version`, `link`; plain text is read as the name.  The name may run to several lines (the About's **Protocol:** box); `version` and `link` are one line each. |
 | `notes` | Free text. |
 | `factors.<factor>.kind` | One of `genotype`, `treatment`, `diet`, `condition`, `sex`, `other`. |
 | `factors.<factor>.levels.<level>` | A few words on what the level is — the cross, the dose, the diet. |
@@ -1218,15 +1226,17 @@ tracking_regions:
 ## 5. The desktop UI
 
 PyTrackingAnalysis ships four independent PyQt6 apps, each launched as its own
-window.  They share a common pyflic-style theme (category-colored cards, top
-bar, PlotDock) so the visual language is consistent across all of them.
+window.  They share their shell — the category-colored cards, the PlotDock, the
+help reader and the theme — with the lab's other analysis apps, through
+the lab's library pyLabKit, so the visual language is consistent across all
+of them.
 
 | Command | Window | Purpose |
 |---------|--------|---------|
 | `pytrack-hub` (or just `pytrack`) | Analysis Hub  | Day-to-day Project driver: manage replicates, load experiments, run analyses, build combined results, render figures in a tabbed dock, launch Config + QC + Plot Editor |
 | `pytrack-config` | Config Editor | Structured editor for `tracking_config.yaml` + visual Script Editor for saved recipes |
 | `pytrack-qc`     | QC Viewer     | Per-tracker data-quality table + XY / distance / quality-timeline plots |
-| `pytrack-plots`  | Plot Editor   | Publication figures (project-level): live-edit pooled plots' style and content, save vector output (SVG/PDF) for Illustrator |
+| `pytrack-plots`  | Plot Editor   | Publication figures (project-level): live-edit pooled plots' style and content, save vector output (SVG/PDF) for Illustrator, with a PNG copy beside it |
 
 ### 5.1 Launching the apps
 
@@ -1236,7 +1246,7 @@ pytrack                                  # Hub (shorthand)
 pytrack-hub                              # Hub
 pytrack-hub /path/to/MyProject           # Hub, pre-loaded Project
 
-pytrack-config                           # Config Editor (opens last-used or ./tracking_config.yaml)
+pytrack-config                           # Config Editor (opens ./tracking_config.yaml, if there is one)
 pytrack-config /path/to/MyExperiment     # Config Editor, pre-loaded tracking_config.yaml
 pytrack-config /path/to/MyRecording      # ...or a folder with no config yet: describe it, save (§4.8)
 
@@ -1346,12 +1356,19 @@ The panels:
   Project** — an ordinary selection change, so there is no "up to batch"
   button; **right-click** it to fix a blocked experiment or edit its removed
   regions, and **Rescan folder** walks the tree again after changes made
-  outside the app.  A **Script** picker names the **designated Project Script**
-  (default: each Project's own `batch` script), an opt-in **AI narrative of
-  the batch** checkbox (§8.5), and **Run batch** runs the script in every
-  checked Project (§8.5) — after a **review window** that states the target
-  list, offers to file any recording still sitting loose at an experiment
-  root, and previews (or declines) the removal sheet.
+  outside the app.  The small **Apply removal sheet…** button at the right
+  of the folder row writes a `removed_regions.csv` at the batch folder into
+  the checked Projects' experiments now (§9.2.3); it is greyed out until the
+  folder holds one.  A **Script** picker names the **designated Project
+  Script** (default: each Project's own `batch` script), an opt-in **AI
+  narrative of the batch** checkbox (§8.5), and **Run batch** runs the script
+  in every checked Project (§8.5) — after a **review window** that states the
+  target list, offers to file any recording still sitting loose at an
+  experiment root, and previews (or declines) the removal sheet.  **Suppress
+  new plot / output tabs**, ticked to begin with, stops a tab opening for
+  every figure and saved file while it is ticked, for every run, not only a
+  Batch Run: the Output and Errors tabs keep updating and every file is still
+  written.
 - **Project** — three cards, in the order the work happens: **Create/Load**
   (the Project itself), **Experiments** (its replicates), **Analysis** (what
   you do with them).  None repeats the word Project, because the panel is
@@ -1372,7 +1389,8 @@ The panels:
     replicate — a `project.yaml` written beside a `tracking_config.yaml` would
     be a Project with nothing to load.  Full width on its own row below them,
     **Validate YAMLs** checks the open Project's `project.yaml` *and* every
-    replicate's `tracking_config.yaml` in one pass.  A summary line under the
+    replicate's `tracking_config.yaml` in one pass, their scripts included
+    (§4).  A summary line under the
     buttons describes what is loaded.  There is no tracking-config picker here —
     `project.yaml` is fixed at the Project root, and each experiment's
     `tracking_config.yaml` lives one level down (use **Experiment configs…** in
@@ -1391,7 +1409,7 @@ The panels:
     must be one Windows can make, §2.4),
     **Initialize existing directory…** (the directory is in the Project but has
     no config; any loose recording is filed into `data/`, every other loose file
-    into `extra_files/`, and the config is scaffolded from the design), and
+    into `data/extra_files/`, and the config is scaffolded from the design), and
     **Experiment configs…** (create or edit each replicate's config in bulk).
     All three wait for a Project, because a replicate's design is inherited from
     `project.yaml`.  Subdirectories that hold no `tracking_config.yaml` are
@@ -1404,11 +1422,20 @@ The panels:
     desktop's PDF viewer; enabled only once both kinds exist), and **Removed
     regions…** (§9.2.1).  At the bottom, a **Script** picker with **Run script** /
     **Edit scripts…** (§8.3; the built-in **Report pipeline** and **Standard
-    pipeline** are always available).
+    pipeline** are always available).  **Run script** checks the script
+    against the Project first (two Project Scripts of one name, an `only:`
+    name that is no replicate, an experiment script found nowhere) and stops
+    with a message before anything runs; then it unloads the loaded replicate,
+    since the script rewrites the replicates' analysis.  A replicate's plot
+    steps save their PNGs into its own `analysis/`, and the log names each
+    one; no figure tab opens.  **Edit scripts…** brings the Script Editor
+    already open on that `project.yaml` forward instead of opening a second.
 - **QC** — **Open QC Viewer** opens the QC Viewer (§5.4) on the loaded
   experiment, analyzed or not, for every tracking type; **Run QC** runs the
-  quality checks again and rewrites its `qc/` folder.  The tile's tooltip
-  says how many QC plots that folder holds.  (Before 2026-12-08 the viewer
+  quality checks again and rewrites the data-quality table in its `qc/`
+  folder.  The tile's tooltip says how many QC plots that folder holds; they
+  are written by a load that runs QC and by **Run Analysis**, not by **Run
+  QC**.  (Before 2026-12-08 the viewer
   opened only by itself, after a load that ran QC, and Run QC was **Run QC
   only** on the Analyze card.)
 - **Analyze** — a **Faceted** checkbox (its label shows the configured
@@ -1416,17 +1443,32 @@ The panels:
   on; for a DDrop Experiment, the **Tested between treatments** boxes, §4.1.2,
   in its place) over **Run Analysis**, **Create PDF Report**,
   **Summarize** and **Run pairwise comparisons** for the loaded experiment.
+  With **Faceted** unticked, **Summarize** writes the flat summary only
+  (and removes faceted summaries an earlier run left), and **Run pairwise
+  comparisons** compares over the whole recording, to `*_Stats_flat.txt`;
+  a DDrop Experiment, which has no phases, gets its full `*_Stats.txt` and
+  `*_DDrop_Effects.csv`.  **Run Analysis** always uses the config's phases.
   Run Analysis and Create PDF Report ask for optional run notes.  All tasks run
   on a background thread; stdout/stderr streams to the **Output** tab in real
   time.
 - **Plots** — dynamically populated with the faceted plots valid for the loaded
   tracking type (`plot_pi_facet`, `plot_totaldistance_facet`, etc.).  Each click
-  adds a new tab to the PlotDock, rendered as a static PNG.
+  adds a new tab to the PlotDock, rendered as a static PNG — while the Batch
+  panel's **Suppress new plot / output tabs** is unticked.  It is ticked when
+  the Hub opens, and then the figure is not shown (the log says so); a Plots
+  button writes no file.
 - **Scripts** — lists saved analysis recipes from the active YAML's `scripts:`
   section.  **Run Script** / **Run All** executes them and routes each step's
-  log output to the Output tab and each figure to a PlotDock tab.  Author
+  log output to the Output tab and each figure to a PlotDock tab (not while
+  **Suppress new plot / output tabs** is ticked: the figure is then neither
+  shown nor saved).  Author
   scripts from the Config Editor (see 5.3 and
-  [the scripts guide](scripts_guide.md)).
+  [the scripts guide](scripts_guide.md)).  The list is read again as each
+  replicate loads, and from the recording's own config when a
+  `tracking_member.yaml` names one.  Each step's lines reach the Output tab
+  as they are written, and a `Saved:` line a step logs opens its file's tab.
+  A script is checked before its first step runs (see the scripts guide),
+  so a mistyped setting stops it with nothing done.
 - **AI** — **AI summary…** opens a dialog to pick a provider (Anthropic or
   OpenAI) and model, then writes a one-page, clearly-labeled **AI Summary**
   of the loaded experiment's analysis to `analysis/<name>_AI_Summary.txt` and
@@ -1441,6 +1483,8 @@ The panels:
 There is **no Tools tile**: **Validate YAMLs** moved to the bottom of the
 **Create/Load** card, opening a folder is the file manager's job, and
 matplotlib's cache is now cleared automatically every time the Hub closes.
+Closing the Hub with a Script Editor open that holds unsaved scripts asks
+about them first (§5.3).
 
 #### The output area (below the strip)
 
@@ -1461,8 +1505,9 @@ matplotlib's cache is now cleared automatically every time the Hub closes.
 
 ### 5.3 Config Editor (`pytrack-config`)
 
-Structured editor for `tracking_config.yaml` with five tabs wrapped in a Card.
-It opens on **About**:
+Structured editor for `tracking_config.yaml` with five tabs wrapped in a Card
+(for a DDrop Experiment, **Trials** takes the place of **Tracking regions**,
+§4.1.2).  It opens on **About**:
 
 - **About** — what the recording is (`about:`, §4.8), in three cards.
   *About this recording*: title (with a count against the 60 characters that
@@ -1473,15 +1518,17 @@ It opens on **About**:
   age at start, protocol, and the kinds and meanings of the factors and
   levels this config declares.  Your title, purpose and notes are left as
   they are, and nothing is saved until you save.  *The flies*: organism, sex,
-  genotype and age at start.  Sex is one of **female**, **male** or **mixed**
-  (click the chosen one again to clear it): saved as a one-word list such as
+  genotype and age at start.  Sex is one of **female**, **male**,
+  **hermaphrodite** (for worms) or **mixed** (click the chosen one again to
+  clear it): saved as a one-word list such as
   `sex: [female]`, and a file that lists more than one sex reads as mixed, as
   does a design with a factor of kind `sex`.  **Genotype** drops down the
   lab's genotypes, each as its name and ID (`W1118 (GEN-0002)`), after
   *mixed*, and takes typing; the list comes from LabData through the Lab Hub,
   so opened without the Lab Hub it is empty and you type the name.  A design
   with a Genotype factor of two or more levels fills in *mixed* (§4.8).
-  *Protocol and notes*.
+  *Protocol and notes*: **Protocol:** is a box of several lines, as tall as
+  **Notes:**; **Version:** and **Link:** are one line each.
 - **Design** — the *Experiment* card (Experiment type, Tracking type and
   Tracking rig, with the type's summary line); the *Design factors* card, one
   table of Factor, **Kind** and Levels (comma-separated) with **Add factor**,
@@ -1500,9 +1547,14 @@ It opens on **About**:
 - **Tracking regions** — one row per region.  **From data** takes the regions
   from the recording's ROI sheet (keeping existing treatments); an empty table
   is filled that way on open when the rig does not fix the plate.
-  **Generate N regions** bulk-fills `T_0`…`T_(N-1)`.  X/Y multipliers are restricted to `1` / `-1`.  New rows
-  start blank, or already assigned when the design admits only one
-  treatment (§4.2).
+  **Add region** adds a row, **Delete selected** deletes rows from the
+  config, and **Generate N regions** bulk-fills `T_0`…`T_(N-1)`.
+  **Import design CSV…** fills the treatments from a spreadsheet and
+  **Export design CSV…** writes the design as a template (§4.1.2).  X/Y
+  multipliers are restricted to `1` / `-1`.  The **Removed** and **Reason**
+  columns are not part of the config: they leave a region's flies out of the
+  analysis (§9.2.4).  New rows start blank, or already assigned when the
+  design admits only one treatment (§4.2).
 - **Counting regions** — treatment label → DTrack aliases.
 An amber `●` dirty indicator beside the file path surfaces unsaved edits.
 
@@ -1519,7 +1571,8 @@ opened in this window is not such a change.
 
 #### Visual Script Editor
 
-Open via the scripts icon in the top bar.  A non-modal window with three panes:
+Open via the scripts icon in the top bar (its tooltip: *Open the Script
+Editor*).  A non-modal window with three panes:
 
 - **Palette** (left) — category-grouped tile list of the registered actions
   (`load_experiment`, `filter_by_quality`, `filter_by_region`, `run_qc`,
@@ -1536,6 +1589,12 @@ Open via the scripts icon in the top bar.  A non-modal window with three panes:
 Scripts are stored under the `scripts:` key of the surrounding
 `tracking_config.yaml`.  The Hub's **Scripts** card reads the same file, so
 saving in the Script Editor makes scripts immediately runnable from the Hub.
+**Save** refuses a script with no steps, a script with no name, and two
+scripts of one name in a file, naming each.  Closing the editor, or the
+Config Editor it was opened from, with scripts changed and not saved asks
+**Save**, **Discard** or **Cancel**; **Reload** asks before dropping them.
+A folder picked with a path field's browse button is written relative to
+the experiment's folder, with `/`.
 
 Opened on a Project's `project.yaml` (Project panel → Analysis card →
 **Edit scripts…**), the
@@ -1559,15 +1618,18 @@ The Hub opens it after loading a replicate that has not been analyzed, and the
   Indiscernible, StartMinutes, EndMinutes`. Rows tint green, yellow, or red
   against the experiment's QC cutoff, with the exact thresholds shown under
   the table; a filter box narrows by tracker name.
-- Right pane — `PlotDock` that updates when you select a tracker with
-  four tabs:
-  - **XY trajectory** — RelX/RelY scatter coloured by time (viridis).
-  - **Total distance over time** — cumulative `Dist_mm` vs `Minutes`.
-  - **X / Y vs time** — stacked RelX(t), RelY(t) line plots.
-  - **Data quality timeline** — per-frame `DataQuality` category plotted as a
+- Right pane — `PlotDock` holding a tab for each QC plot the run saved in
+  `qc/` (`*_qc_*.png`), and four tabs that update when you select a tracker:
+  - **Tracker — XY** — RelX/RelY scatter coloured by time (viridis).
+  - **Tracker — Distance** — cumulative `Dist_mm` vs `Minutes`.
+  - **Tracker — X/Y(t)** — stacked RelX(t), RelY(t) line plots.
+  - **Tracker — Quality** — per-frame `DataQuality` category plotted as a
     time series so bad-tracking regions jump out visually.
 - **Export data_quality.csv** writes the full table to disk for external
   review.
+- **Removed regions**, under the trackers table, ticks a region out of the
+  analysis with a **Reason**; **Save removed regions** writes
+  `removed_regions.yaml` and re-filters the loaded experiment (§9.2.4).
 - For a DDrop Experiment, **Removed flies** takes the place of Removed
   regions (`docs/adr/0026`): one row per fly, with its treatment and the tube
   it was in in each trial.  Selecting a fly draws its climbs in the **Fly —
@@ -1577,12 +1639,16 @@ The Hub opens it after loading a replicate that has not been analyzed, and the
 
 ### 5.5 Plot Editor (`pytrack-plots`)
 
-Publication figures for Valence experiments (see `docs/adr/0004`), rendered by
-**plotnine** — a separate path from the PDF-report figures that shares the same
-summarized, exclusion-filtered data.
+Publication figures (see `docs/adr/0004`), rendered by **plotnine** — a
+separate path from the PDF-report figures that shares the same summarized,
+exclusion-filtered data.  The **Plot:** list offers only what the Project's
+summaries can draw: preference index, time in region 1, movement and
+transitions for Valence; for Paired Open Field, the share of time
+interacting at each configured distance, centrophobism, exploration and
+movement (`docs/adr/0016`).
 
 - **Project-level tool.** Open a **Project directory** (or launch from the
-  Hub's Analysis card): the four faceted plots show all flies **pooled across
+  Hub's Analysis card): the faceted plots show all flies **pooled across
   replicates** (built from the replicates' filtered summaries), and a
   **Mark experiments** option gives each replicate its own point shape with a
   legend. `plot_specs.yaml` and `figures/` live at the **project root**.
@@ -1628,13 +1694,18 @@ summarized, exclusion-filtered data.
   plots come out identical; **Set as project default** makes it the style the
   app auto-loads for this project.
 - **Save SVG… / Save PDF…** write vector files (default
-  `<project>/figures/<plot>.svg`). SVG text stays *editable text* in Adobe
+  `<project>/figures/<plot>.svg`), each with a PNG of the same figure at
+  300 dpi beside it (`<plot>.png`), which LabData files with the Project's
+  results and sends to its AI summaries, since no model reads an SVG. SVG text stays *editable text* in Adobe
   Illustrator (`svg.fonttype='none'`); PDF embeds TrueType fonts. The live
   preview is rendered from the same figure object that saving uses, so the
   file always matches the screen.
 - **Headless re-render**: `Project(project_dir).render_figures(formats=("svg", "pdf"))`
-  regenerates every figure defined in `plot_specs.yaml` without the app —
-  also available as the `render_publication_figures` Project Script action.
+  regenerates every figure the Project's summaries can draw, from
+  `plot_specs.yaml` (defaults for a plot it does not name), without the app —
+  also available as the `render_publication_figures` Project Script action,
+  whose `format` is `svg`, `pdf`, `both` or `png`.  An SVG or PDF gets its PNG
+  beside it there too.
 
 ---
 
@@ -1676,15 +1747,19 @@ exp.qc(cutoff=0.9)       # cutoff = minimum fraction of valid frames per tracker
 
 # Save summary CSVs (flat + faceted) to analysis/
 exp.save_summary()
+exp.save_summary(faceted=False)   # flat only; removes faceted files an earlier run left
 
 # Run the statistics (pairwise comparisons, or tests against indifference
 # with a single treatment) and save results to analysis/
 exp.stats()
+exp.pairwise_comparisons(faceted=False)   # the Hub's flat Pairwise: the whole recording,
+                                          # to *_Stats_flat.txt beside *_Stats.txt
+                                          # (no windows, as DDrop: the full *_Stats.txt)
 
 # Save plots to analysis/ as PNG files
 exp.save_plots()
 
-# Build a multi-page PDF report in analysis/
+# Build a multi-page PDF report at the experiment directory's root
 exp.create_report()
 
 # Optionally attach run notes — rendered near the top of the report and saved
@@ -1700,7 +1775,10 @@ exp.generate_ai_summary("anthropic")            # or "openai"; model=... to pick
 exp.create_report()                             # now carries the AI Summary section
 
 # ── OR run the complete pipeline in one call: ────────────────────────────────
-exp.run_analysis()       # summary → qc → save_summary → save_plots → stats
+exp.run_analysis()       # summary → qc → save_summary → stats → save_plots
+exp.run_analysis(faceted=False)   # the same over the whole recording, as if
+                                  # the config set no windows (statistics to
+                                  # *_Stats_flat.txt; faceted files removed)
 exp.create_report()      # PDF report (separate call so you can skip it)
 ```
 
@@ -1742,6 +1820,7 @@ The available plot methods depend on `tracking_type`:
 | `XCHOICETRACKER` | `plot_adjusted_x_position_facet`, `plot_totaldistance_facet` |
 | `PAIRWISEINTERACTIONTRACKER` | `plot_interactions_facet`, `plot_totaldistance_facet` |
 | `PAIRWISEINTERACTIONCOUNTER` | `plot_interactions_facet` |
+| `DDROPTRACKER` | `plot_ddrop_climbing`, `plot_ddrop_metrics`, `plot_ddrop_latency`, `plot_ddrop_structure` (no phases, so no `cutoffs`) |
 
 ### Projects from Python
 
@@ -1806,10 +1885,15 @@ in R with `fileEncoding = "UTF-8-BOM"`.
 |------|----------|
 | `*_experiment_summary.txt` | Rig settings, parameters, a formatted description of the experimental design (factors, region assignments, non-unit multipliers, counting regions, cutoffs), data quality overview, per-tracker table |
 | `*_Summary.csv` | Per-tracker summary statistics (one row per tracker) — for a pairwise tracker, **one row per Pair**, each fly's own measures averaged across the Pair (`docs/adr/0013`). For Valence, a `LowMovementFlag` column marks flies flagged by the low-movement check (they remain in the data); for Paired Open Field, `PossiblyDeadFlag` and `ROICheckFlag` |
-| `*_Summary_Facet.csv` | Same, split into the time phases defined by `facet_cutoffs` |
+| `*_Summary_Facet.csv` | Same, split into the time phases defined by `facet_cutoffs`.  A flat run (the **Faceted** box unticked, or a script step with `facet: false`) writes none, and removes one an earlier run left, with `*_Summary_Facet_PerFly.csv` and the faceted plots, so nothing pools or shows them beside the flat results |
+| `*_Summary_PerTrial.csv` | DDrop only: every tube of every trial; `*_Summary.csv` holds one row per fly (§4.1.2) |
 | `*_Summary_PerFly.csv`, `*_Summary_Facet_PerFly.csv` | Pairwise trackers only: the same summaries one row per fly, for inspection. Nothing statistical reads them — the Pair is the unit |
-| `*_Excluded.csv` | Every fly left out of the analysis — name, region, treatment, transition count in the primary phase (Valence) or valid-tracking fraction (Paired Open Field), and a `Reason`: your own removal (`Removed: dead at ~20 min`), the type's criterion (`Low transitions`, `Low tracking`), or both on one row. Written even when no fly was excluded, so absence never needs interpreting |
+| `*_Excluded.csv` | Every fly left out of the analysis — name, region, treatment, transition count in the primary phase (Valence) or valid-tracking fraction (Paired Open Field), and a `Reason`: your own removal (`Removed: dead at ~20 min`), the type's criterion (`Low transitions`, `Low tracking`), or both on one row; a fly a script's filter step left out reads `Script filter: …` with its reason, for as long as that script runs. Written even when no fly was excluded, so absence never needs interpreting |
 | `*_Stats.txt` | Pairwise statistical comparisons across treatment groups: independent two-sample **Welch's** t-test (unequal variance) when there are exactly two treatment levels, Tukey HSD when there are three or more. Each line carries both groups' N, mean and SD, and any trackers dropped for having no numeric value in the window are counted explicitly. Faceted runs append a note stating how many uncorrected tests were run and the Bonferroni-adjusted threshold. Pass `equal_var=True` to `run_pairwise_comparisons` for the classic Student's test. With a **single treatment level** there is no pair to compare, so `FinalPI` and `FinalPercentage` are each **tested against indifference** — PI against 0, Percentage against 0.5 (50%) — with a two-sided one-sample t-test per phase ("Test against indifference" blocks); other metrics stay *Not applicable*. A phase whose values are all identical has no spread to test, and the file says so. |
+| `*_Stats_flat.txt` | The flat pairwise comparisons, over the whole recording, of an experiment whose config sets windows: written by a flat Pairwise or Run Analysis, so the windowed `*_Stats.txt` is never replaced by them |
+| `*_DDrop_Effects.csv` | DDrop only: every measure, every pair of treatments — Welch's t, Cohen's d and a Benjamini–Hochberg q (§4.1.2) |
+| `*_Notes.txt` | (Optional) The run notes typed at **Run Analysis** / **Create PDF Report**; printed near the top of the report |
+| `.pytracking_run.json` | The run manifest: when the last run began, its cutoffs (none for a flat run) and tracking type, and where the recording was read from (§4.7) |
 | `*_plot_*.png` | One PNG per plot type, named after the plot method |
 | `*_AI_Summary.txt` | (Optional) The saved AI Summary; provenance (provider, model, date) on the first line. The report embeds it while this file exists; **every `run_analysis()` deletes it** so it can never describe a stale run |
 | `ai_narrative.md` | (Optional) The same AI Summary as Markdown, under a fixed, name-independent filename so `**/ai_narrative.md` finds every narrative in a tree. Written and deleted with its `.txt` sibling |
@@ -1825,6 +1909,7 @@ regenerated by a run.
 | File | Contents |
 |------|----------|
 | `*_data_quality.csv` | Per-tracker fraction of valid (non-missing) frames; trackers below `cutoff` are flagged |
+| `*_qc_*.png` | The QC plots the QC Viewer shows as tabs: the per-tracker XY grid (DDrop: `*_qc_ddrop_trials.png`), and movement (and, for two-choice, transitions) per phase |
 
 ### Project outputs (Projects only — at the Project root)
 
@@ -1951,8 +2036,13 @@ of replicate directory names; blank means every replicate.  The Script
 Editor renders `only:` as a checkable replicate list when editing a
 `project.yaml`.  A name matching no replicate is logged and counted in the
 failure summary while the run continues; the Hub additionally **pre-checks**
-scripts before running, so unknown `only:` names or a script name that
-resolves nowhere abort with a message before anything runs.
+scripts before running, so unknown `only:` names, a script name that
+resolves nowhere, two Project Scripts (or two central experiment scripts) of
+one name, or a central script whose `load_experiment` step names a folder
+other than the replicate it runs in abort with a message before anything
+runs.  Every step's settings are checked too before the first step: an
+unknown setting, a value of the wrong kind, a choice outside its list or a
+required value left blank stops the script with nothing done.
 
 The Analysis card's **Script** picker always includes two built-ins — zero
 authoring gets a complete run.  Neither is ever written to `project.yaml`, so
@@ -2331,7 +2421,9 @@ does **not** un-remove anything; untick it in the window instead.
 
 Nothing in this path is ever fatal.  A row that matches nothing is counted and
 logged; a sheet that cannot be read at all is reported and the Batch Run
-continues.  One stale note must not kill ten Projects' worth of overnight work.
+continues.  A row for a run folder of the lab's labdata store (one holding
+`run.yaml`), whose `removed_regions.yaml` is the run's own record, is never
+written: it is reported, naming the folder, with the other rows applied.  One stale note must not kill ten Projects' worth of overnight work.
 
 #### 9.2.4 One replicate: the Config Editor and the QC Viewer
 
@@ -2672,6 +2764,7 @@ unchanged.
 | `colosseum` | 0.108 |
 | `obscura` | 0.131 |
 | `movie` | user-supplied |
+| `ddrop` | 0.079 |
 
 ### Default analysis parameters
 

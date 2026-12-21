@@ -103,3 +103,74 @@ def test_the_top_bars_help_opens_its_topic(reader):
     btn.click()
     assert help_window().current == "qc_overview"
     assert "QC" in help_window().windowTitle()
+
+
+# ==========================================================================
+# The pages name what the windows show (the Lab Hub's HR-track, 2026-12-20)
+# ==========================================================================
+
+_ROOT = Path(__file__).resolve().parents[1]
+_CONTENT = _ROOT / "pytrackinganalysis" / "help" / "content"
+
+
+def _page(name: str) -> str:
+    """A help page with its line breaks folded, as a reader sees the words."""
+    return " ".join((_CONTENT / name).read_text(encoding="utf-8").split())
+
+
+def test_the_output_area_is_described_by_the_docks_own_buttons():
+    from pytrackinganalysis.ui import DOCK_LABELS
+
+    page = _page("hub_workflow.md")
+    assert "**Clear plots**" not in page
+    for label in (DOCK_LABELS.clear_tabs, DOCK_LABELS.clear_output,
+                  DOCK_LABELS.clear_errors):
+        assert f"**{label}**" in page, label
+
+
+def test_the_qc_help_names_the_viewers_tracker_tabs():
+    from pytrackinganalysis.apps import qc_viewer
+
+    page = _page("qc_overview.md")
+    for tab in (qc_viewer._TAB_XY, qc_viewer._TAB_DISTANCE,
+                qc_viewer._TAB_XY_TIME, qc_viewer._TAB_QUALITY,
+                qc_viewer._TAB_FLY):
+        assert f"**{tab}**" in page, tab
+
+
+def test_the_batch_help_quotes_the_default_script_as_the_picker_shows_it():
+    source = (_ROOT / "pytrackinganalysis" / "apps" / "hub.py").read_text(
+        encoding="utf-8")
+    label = "Each project's own 'batch' script (default)"
+    assert f'"{label}"' in source
+    page = _page("batch_run.md")
+    assert f"**{label}**" in page
+    assert "**Each project's own script (default)**" not in page
+
+
+def test_loose_files_are_filed_into_data_extra_files_on_every_page():
+    from pytrackinganalysis import layout
+
+    for path in sorted(_CONTENT.glob("*.md")):
+        text = path.read_text(encoding="utf-8")
+        assert f"`{layout.EXTRA_DIRNAME}/`" not in text, (
+            f"{path.name} names a bare `{layout.EXTRA_DIRNAME}/`; filing puts "
+            f"them in `data/{layout.EXTRA_DIRNAME}/`")
+
+
+def test_no_page_says_run_qc_writes_the_qc_plots():
+    """The Hub's Run QC rewrites the data-quality table only; the QC plots
+    are written by a load that runs QC and by Run Analysis."""
+    for name in ("hub_workflow.md", "qc_overview.md"):
+        page = _page(name)
+        assert "rewrites its `qc/` folder" not in page, name
+        assert "rewrites the replicate's `qc/` folder" not in page, name
+        assert "not by **Run QC**" in page, name
+
+
+def test_the_scripts_guide_matches_regions_by_name():
+    guide = " ".join((_ROOT / "doc" / "scripts_guide.md").read_text(
+        encoding="utf-8").split())
+    assert "prefix matching" not in guide
+    assert "parameters not in the action's schema are ignored" not in guide
+    assert "Filters permanently modify" not in guide
