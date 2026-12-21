@@ -20,7 +20,7 @@ import sys
 from pathlib import Path
 from typing import Callable
 
-from labkit.gui_env import sanitize_input_method_environment
+from labkit.gui_env import run_event_loop, sanitize_input_method_environment
 from labkit.handover import ENV_PERSON, take_person, titled
 
 from .. import APP_NAME
@@ -5255,7 +5255,7 @@ def main() -> int:
     win = HubWindow(initial_project=initial, person=person)
     install_excepthook(win._log_issue, owner=win, message=ERROR_HEADING)
     win.show()
-    return app.exec()
+    return run_event_loop(app)
 
 
 if __name__ == "__main__":

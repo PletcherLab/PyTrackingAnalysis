@@ -133,7 +133,7 @@ def started(qapp, monkeypatch):  # noqa: F811
     """Start ``pytrack-config`` (or ``python -m pytrackinganalysis config``) with an
     argv and an environment, as a launcher would, and return the Config Editor it
     opened, never shown."""
-    from PyQt6.QtWidgets import QApplication, QMessageBox
+    from PyQt6.QtWidgets import QMessageBox
 
     from pytrackinganalysis.apps import config_editor as module
 
@@ -149,7 +149,9 @@ def started(qapp, monkeypatch):  # noqa: F811
 
     monkeypatch.setattr(module, "ConfigEditorWindow", Recorded)
     monkeypatch.setattr(module, "apply_theme", lambda *args, **kwargs: None)
-    monkeypatch.setattr(QApplication, "exec", staticmethod(lambda: 0))
+    # No event loop, and the window is not deleted as run_event_loop would once the
+    # loop returned: the test looks at it after main() (EXIT_CRASH_PLAN).
+    monkeypatch.setattr(module, "run_event_loop", lambda app: 0)
     for kind in ("information", "warning", "critical"):
         monkeypatch.setattr(QMessageBox, kind, staticmethod(lambda *args, **kwargs: None))
     icon_before, desktop_file_before = qapp.windowIcon(), qapp.desktopFileName()
