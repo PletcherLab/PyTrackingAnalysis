@@ -492,10 +492,7 @@ class PlotEditorWindow(QMainWindow):
                 summary, facet, _excl, missing = loaded.combined_frames()
                 if facet is None:
                     raise ValueError(
-                        "No replicate has a saved analysis yet — run the "
-                        "experiments first"
-                        + (f" (missing: {', '.join(missing)})" if missing
-                           else "") + ".")
+                        loaded.no_phase_summaries_message(summary, missing))
                 self._project, self._experiment = loaded, None
                 self._facet_frame = facet
                 self._window_labels = loaded.window_labels(facet)

@@ -1426,3 +1426,64 @@ def test_dialog_a_ddrop_design_has_no_counting_regions_or_thresholds(qapp, tmp_p
     design = yaml.safe_load((target / "project.yaml").read_text())["design"]
     assert not {"min_transitions", "min_movement"} & set(design["global"])
     dlg.close()
+
+
+# ---- no phase summaries to draw from (APP_FAULTS_PLAN, decision 5) ---------
+
+def _drop_phase_summaries(tmp_path, names=("Rep1", "Rep2")):
+    for name in names:
+        (tmp_path / name / "analysis" / "Rec_Summary_Facet.csv").unlink()
+
+
+def test_render_figures_says_a_flat_run_left_no_phase_summaries(tmp_path):
+    """Replicates analysed, but flat: "No replicate has a saved analysis yet"
+    was untrue. The message names what is missing and why."""
+    _make_project(tmp_path)
+    _drop_phase_summaries(tmp_path)
+    project = prj.Project(str(tmp_path))
+    with pytest.raises(ValueError) as err:
+        project.render_figures()
+    text = str(err.value)
+    assert "saved analysis yet" not in text
+    assert "phase summaries" in text and "flat" in text
+
+
+def test_render_figures_says_the_configs_set_no_phases(tmp_path):
+    def config_for(_name):
+        return {"global": {"tracking_type": "TRACKER",
+                           "tracking_rig": "small_arena",
+                           "experimental_design_factors":
+                               {"genotype": ["chr", "control"]}},
+                "tracking_regions": {"T_0": {"experimental_factors": "chr"}}}
+
+    _make_project(tmp_path, config_for=config_for)
+    _drop_phase_summaries(tmp_path)
+    project = prj.Project(str(tmp_path))
+    with pytest.raises(ValueError) as err:
+        project.render_figures()
+    text = str(err.value)
+    assert "saved analysis yet" not in text
+    assert "phase summaries" in text and "set no phases" in text
+
+
+def test_render_figures_still_says_nothing_is_analysed_when_nothing_is(tmp_path):
+    _make_project(tmp_path, with_analysis=False)
+    with pytest.raises(ValueError, match="No replicate has a saved analysis yet"):
+        prj.Project(str(tmp_path)).render_figures()
+
+
+def test_the_plot_editor_names_the_missing_phase_summaries(
+        qapp, tmp_path, monkeypatch):
+    from pytrackinganalysis.apps import plot_editor
+    from pytrackinganalysis.apps.plot_editor import PlotEditorWindow
+
+    _make_project(tmp_path)
+    _drop_phase_summaries(tmp_path)
+    shown: list[str] = []
+    monkeypatch.setattr(plot_editor.QMessageBox, "critical",
+                        lambda _parent, _title, text: shown.append(text))
+    win = PlotEditorWindow()
+    win.open_project(str(tmp_path))
+    win.close()
+    assert shown and "phase summaries" in shown[0], shown
+    assert "saved analysis yet" not in shown[0]

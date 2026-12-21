@@ -550,6 +550,26 @@ def test_run_analysis_writes_the_manifest(tmp_path, monkeypatch):
     assert set(effects["A"]) | set(effects["B"]) == {"Ctrl", "Treated"}
 
 
+def test_a_ddrop_project_says_it_has_no_phase_summaries_to_draw(tmp_path):
+    """The Plot Editor and Render figures draw phase summaries, which a
+    DDrop analysis never writes; they said "No replicate has a saved
+    analysis yet" of an analysed DDrop Project (the Lab Hub's
+    APP_FAULTS_PLAN, decision 5). No DDrop plotting is added."""
+    import matplotlib
+    matplotlib.use("Agg")
+    from pytrackinganalysis import project as prj
+
+    prj.create_project_file(str(tmp_path), "Drops")
+    write_ddrop_recording(tmp_path / "Run1", _REPEATED)
+    project = prj.Project(str(tmp_path))
+    assert project.run_all(make_reports=False, log=lambda *_a: None) == []
+    with pytest.raises(ValueError) as err:
+        prj.Project(str(tmp_path)).render_figures()
+    text = str(err.value)
+    assert "saved analysis yet" not in text
+    assert "D-Drop" in text and "phase summaries" in text
+
+
 def test_a_project_pools_the_replicates_trials(tmp_path):
     import matplotlib
     matplotlib.use("Agg")

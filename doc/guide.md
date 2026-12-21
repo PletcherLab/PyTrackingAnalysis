@@ -1700,7 +1700,12 @@ movement (`docs/adr/0016`).
   file always matches the screen.
 - **Headless re-render**: `Project(project_dir).render_figures(formats=("svg", "pdf"))`
   regenerates every figure the Project's summaries can draw, from
-  `plot_specs.yaml` (defaults for a plot it does not name), without the app —
+  `plot_specs.yaml` (defaults for a plot it does not name), without the app.
+  Like the Plot Editor, it draws the replicates' phase summaries
+  (`_Summary_Facet.csv`); with none, both say which is the case: no replicate
+  analysed yet, a D-Drop Project (whose analysis writes none, so neither can
+  draw it yet), replicates whose configs set no phases, or replicates whose
+  last run was flat.  It is
   also available as the `render_publication_figures` Project Script action,
   whose `format` is `svg`, `pdf`, `both` or `png`.  An SVG or PDF gets its PNG
   beside it there too.
