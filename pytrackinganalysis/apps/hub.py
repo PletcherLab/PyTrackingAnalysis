@@ -2238,7 +2238,8 @@ class HubWindow(QMainWindow):
             "Stop opening a tab for every figure and saved file. The Output "
             "and Errors tabs keep updating, and every artifact is still "
             "written to disk — only the tabs are skipped. Applies to all "
-            "runs while it is checked, not just Batch Runs.")
+            "runs while it is checked, not just Batch Runs. A plot you ask "
+            "for with a Plots button opens either way.")
         ## On by default: a long run's tabs pile up faster than anyone reads
         ## them, and every artifact is on disk regardless. Uncheck to watch
         ## figures appear as they are made.
@@ -3673,9 +3674,11 @@ class HubWindow(QMainWindow):
             if not figs:
                 self._log_issue(f"[plot] {method_name} produced no figures.")
                 return
-            if self._discard_figures([(title, f) for f in figs], "plot"):
-                self._log.append_line(msg)
-                return
+            ## Never through _discard_figures: a Plots button's figure is
+            ## drawn in memory and saved nowhere, so with the switch on it
+            ## was thrown away unseen (the Lab Hub's APP_FAULTS_PLAN,
+            ## decision 2). The person asked for this one figure; the switch
+            ## is for what runs, batches and script steps make unasked.
             for i, fig in enumerate(figs):
                 tab_title = title if len(figs) == 1 else f"{title} ({i+1})"
                 self._plot_dock.add_figure(tab_title, fig, interactive=False)
@@ -3773,7 +3776,10 @@ class HubWindow(QMainWindow):
         if self._exp is None:
             return
         exp = self._exp
-        self._spawn_task("QC", lambda: exp.qc() or "QC complete.")
+        ## The whole QC suite, as a load that runs QC and Run Analysis run
+        ## it: the data-quality table and the QC plots the tile counts and
+        ## the QC Viewer shows. exp.qc() wrote the table alone (decision 3).
+        self._spawn_task("QC", lambda: exp.run_qc() or "QC complete.")
 
     def _run_create_report(self) -> None:
         if self._exp is None:

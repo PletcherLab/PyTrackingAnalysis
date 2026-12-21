@@ -2273,6 +2273,71 @@ def test_suppressed_figures_are_closed_not_leaked(hub, qapp):  # noqa: F811
     plt.close("all")
 
 
+def test_a_plots_button_figure_opens_even_when_suppressed(
+        hub, qapp, monkeypatch):  # noqa: F811
+    """A Plots button's figure is drawn in memory and saved nowhere, so the
+    switch threw away the very figure the person had asked for: nothing
+    shown, nothing written, only a line in the log (the Lab Hub's
+    APP_FAULTS_PLAN, decision 2). It opens whatever the switch says; the
+    switch keeps its job for runs, batches and script steps."""
+    from types import SimpleNamespace
+
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    def _plot():
+        plt.figure()
+        plt.show()
+
+    hub._exp = SimpleNamespace(
+        arena=SimpleNamespace(plot_thing=_plot), facet_cutoffs=None)
+    monkeypatch.setattr(
+        hub, "_spawn_task_with_callbacks",
+        lambda _name, fn, on_ok, _on_fail, **_k: on_ok(fn()))
+    hub._chk_suppress_tabs.setChecked(True)
+    before = hub._plot_dock.count()
+    try:
+        hub._render_plot("plot_thing", {}, "Thing")
+        qapp.processEvents()
+        assert hub._plot_dock.count() == before + 1
+        assert "not shown" not in hub._log.toPlainText()
+    finally:
+        hub._exp = None
+        plt.close("all")
+
+
+def test_the_suppress_switch_says_a_plots_button_still_opens(hub):
+    tip = hub._chk_suppress_tabs.toolTip()
+    assert "Plots button" in tip
+
+
+def test_run_qc_writes_the_qc_plots_as_well_as_the_table(
+        hub, qapp, tmp_path, monkeypatch):  # noqa: F811
+    """Run QC wrote only the data-quality table, while its tooltip and the
+    QC tile ("no QC plots yet: Run QC") promised the plots, which only a
+    load that ran QC or Run Analysis wrote (decision 3). It runs the same
+    QC suite they do."""
+    import matplotlib
+    matplotlib.use("Agg")
+    from pathlib import Path
+
+    from pytrackinganalysis import Experiment as ExperimentMod
+    from test_experiment_integration import write_project
+
+    root = write_project(tmp_path / "Rec")
+    exp = ExperimentMod.Experiment(str(root))
+    qc_dir = Path(exp.qc_path)
+    hub._exp = exp
+    monkeypatch.setattr(hub, "_spawn_task", lambda _name, fn: fn())
+    try:
+        hub._run_qc_only()
+    finally:
+        hub._exp = None
+    assert list(qc_dir.glob("*_data_quality.csv"))
+    assert list(qc_dir.glob("*_qc_*.png")), "Run QC wrote no QC plot"
+
+
 # ---- Validation ------------------------------------------------------------
 
 def test_the_tools_panel_is_gone_and_validate_moved_to_the_project(hub):

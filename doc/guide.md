@@ -1368,7 +1368,7 @@ The panels:
   new plot / output tabs**, ticked to begin with, stops a tab opening for
   every figure and saved file while it is ticked, for every run, not only a
   Batch Run: the Output and Errors tabs keep updating and every file is still
-  written.
+  written.  A plot you ask for with a **Plots** button opens either way.
 - **Project** — three cards, in the order the work happens: **Create/Load**
   (the Project itself), **Experiments** (its replicates), **Analysis** (what
   you do with them).  None repeats the word Project, because the panel is
@@ -1432,10 +1432,9 @@ The panels:
     already open on that `project.yaml` forward instead of opening a second.
 - **QC** — **Open QC Viewer** opens the QC Viewer (§5.4) on the loaded
   experiment, analyzed or not, for every tracking type; **Run QC** runs the
-  quality checks again and rewrites the data-quality table in its `qc/`
-  folder.  The tile's tooltip says how many QC plots that folder holds; they
-  are written by a load that runs QC and by **Run Analysis**, not by **Run
-  QC**.  (Before 2026-12-08 the viewer
+  quality checks again and rewrites its `qc/` folder: the data-quality table
+  and the QC plots, as a load that runs QC and **Run Analysis** write them.
+  The tile's tooltip says how many QC plots that folder holds.  (Before 2026-12-08 the viewer
   opened only by itself, after a load that ran QC, and Run QC was **Run QC
   only** on the Analyze card.)
 - **Analyze** — a **Faceted** checkbox (its label shows the configured
@@ -1453,10 +1452,9 @@ The panels:
   time.
 - **Plots** — dynamically populated with the faceted plots valid for the loaded
   tracking type (`plot_pi_facet`, `plot_totaldistance_facet`, etc.).  Each click
-  adds a new tab to the PlotDock, rendered as a static PNG — while the Batch
-  panel's **Suppress new plot / output tabs** is unticked.  It is ticked when
-  the Hub opens, and then the figure is not shown (the log says so); a Plots
-  button writes no file.
+  adds a new tab to the PlotDock, rendered as a static PNG, whether or not the
+  Batch panel's **Suppress new plot / output tabs** is ticked: you asked for
+  it, and a Plots button writes no file.
 - **Scripts** — lists saved analysis recipes from the active YAML's `scripts:`
   section.  **Run Script** / **Run All** executes them and routes each step's
   log output to the Output tab and each figure to a PlotDock tab (not while
