@@ -19,12 +19,14 @@ MyExperiment/
 │   └── ...
 ├── analysis/                 <- created by the pipeline
 ├── qc/                       <- created by the pipeline
-└── ExperimentName_report.pdf <- created by Create PDF Report
+├── MyExperiment_report.pdf   <- created by Create PDF Report
+├── MyExperiment_report.md    <- its Markdown copy
+└── MyExperiment_report_figures/
 ```
 
 ### Naming rules
 
-- The `.xlsx` workbook name becomes the experiment name used in output filenames.
+- The `.xlsx` workbook name becomes the experiment name used in the filenames under `analysis/` and `qc/`. The report is named for the Experiment Directory itself (`MyExperiment_report.pdf`).
 - Per-tracker CSVs must match `<name>_Data_<N>.csv`. `_Data_1.csv` maps to YAML region `T_0`, `_Data_2.csv` maps to `T_1`, and so on.
 - `tracking_config.yaml` must sit next to `data/`, not inside it.
 
@@ -81,7 +83,7 @@ MyBatch/
 
 The Hub's **Project** panel has three cards:
 
-- **Create/Load** opens or makes the Project and describes the loaded one: **Open Project**, **Create project...**, **Initialize existing directory...**, and **Project design...**, with **Validate YAMLs** below them checking the `project.yaml` and every replicate config in one pass. Its **?** opens **Creating and opening a Project**, which says which of the four ways in to use when.
+- **Create/Load** opens or makes the Project and describes the loaded one: **Open Project**, **Create project...**, **Initialize existing directory...**, and **Project design...**, with **Validate YAMLs** below them checking the `project.yaml`, every replicate config and their scripts in one pass. Its **?** opens **Creating and opening a Project**, which says which of the four ways in to use when.
 - **Experiments** shows the replicate table plus **Create experiment...** (a replicate that does not exist yet), **Initialize existing directory...** (one whose folder exists but has no `tracking_config.yaml`) and **Experiment configs...** (create or edit the configs in bulk). All three inherit the design from `project.yaml`, so they wait for a Project. Its **?** opens **Creating experiments**, which also covers the choice offered right after a replicate is created — edit the scaffold, or replace it with a config copied from an experiment that already works.
 - **Analysis** holds the Project actions over every replicate: **Create report** or **Update report**, **Plot editor...**, **AI narrative...**, **View reports**, **Removed regions...**, and the Project script runner at the bottom.
 
@@ -89,4 +91,4 @@ Double-click a replicate row to load that experiment. Rows marked **Config: miss
 
 ## Migrating from the retired batch-over-experiments mode
 
-The retired batch-over-experiments mode has been absorbed into Projects. Point the Hub at the old parent folder and use **Create project** to write `project.yaml`. The dialog can infer the design from the first existing replicate config, and the existing subfolders become replicates. Use **Create report** or the built-in **Standard pipeline** instead of the retired Batch experiments panel.
+The retired batch-over-experiments mode has been absorbed into Projects. Use **Initialize existing directory...** on the old parent folder to write its `project.yaml`. The folder keeps its name, the dialog infers the design from the first existing replicate config, and the existing subfolders become replicates. Use **Create report** or the built-in **Standard pipeline** instead of the retired Batch experiments panel.

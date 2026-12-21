@@ -13,8 +13,8 @@ This page is about that retired mode only. The Hub's **Batch** tile is something
 ## Migrating an old batch-over-experiments parent
 
 1. Open the old parent folder in the Hub.
-2. Use **Create project** or **Create config...** to write `project.yaml`.
-3. Confirm the shared design in the Project editor. The dialog can infer it from the first existing replicate config.
+2. Use **Initialize existing directory...** on the Project panel's **Create/Load** card to write `project.yaml` there. The folder keeps its own name.
+3. Confirm the shared design in the dialog. It is inferred from the first subfolder that already has a `tracking_config.yaml`.
 4. Use **Experiment configs...** for any subfolder that has data but no `tracking_config.yaml`.
 5. Use **Create report** or the built-in **Standard pipeline** for a full Project refresh.
 

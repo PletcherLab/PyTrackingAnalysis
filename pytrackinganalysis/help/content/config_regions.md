@@ -21,7 +21,7 @@ For each row:
 When an Experiment Type fixes the plate, it owns the **X** and **Y multipliers** as well as the region names, and the editor lays them out that way:
 
 - **Valence on Arena Max** — the first 18 wells (`T_0`..`T_17`) face the opposite direction, so their **X multiplier** is `-1`; `T_18`..`T_35` are `+1`. Every **Y multiplier** is `+1`. These are the rig's left (`T_0`..`T_17`) and right (`T_18`..`T_35`) sides: in the experiment report, flies on the left are drawn as circles and flies on the right as triangles, in every per-fly figure and beside each tracker in the per-tracker charts.
-- **Valence on the Colosseum** — all `+1`, at either plate size.
+- **Valence on the Colosseum or the Small Arena** — all `+1`, at any plate size.
 - **Custom layouts and untyped rigs** — everything is laid out at `+1`, and you set the flips yourself.
 
 A plate laid out by the Config Editor and one built from scratch by the Experiment Type are now the same plate, well for well. (Earlier versions laid every editor row out at `+1`, which silently disagreed with the built config for Arena Max.) You can still override any individual row by hand when a recording genuinely differs; the layout only decides what a *fresh* plate starts as, and an existing one is never rewritten without asking.

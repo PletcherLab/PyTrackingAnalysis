@@ -65,7 +65,7 @@ Every field is optional, and so is the section:
 - `series` - a name shared by replicate recordings of the same question.
 - `organism`, `sex` (one of `female`, `male`, `hermaphrodite` or `mixed`, saved as a list of that one word, such as `[female]`), `genotype`, `age_at_start` - the flies.
 - `genotype` is the flies' genotype: one from the lab's list, by its ID such as `GEN-0012`, or `mixed` when the recording holds more than one. Opened from the Lab Hub, the About's **Genotype** box offers the lab's list; otherwise type the name. `mixed` needs a Genotype factor of two or more levels in the design, which says which regions are which, and the About fills it in when the design has one. A Genotype factor of one level is flagged: give that genotype here instead, and take the factor out.
-- `protocol` - its `name`, `version` and `link`.
+- `protocol` - its `name`, `version` and `link`. The name may run to several lines: write the protocol out there if you like.
 - `notes` - free text.
 - `factors` - for each design factor a `kind`, one of `genotype`, `treatment`, `diet`, `condition`, `sex`, `other`; and for each level a few words on what it is: the cross, the dose, the diet.
 - `run` - the recording's id in a catalogue that filed it. The catalogue writes it. The tab shows it and you cannot type it.
@@ -80,7 +80,7 @@ What the section is, and is not:
 
 ### The About tab
 
-The fields are the ones above, in three cards: **About this recording**, **The flies** and **Protocol and notes**. **Sex** is one of **female**, **male**, **hermaphrodite** or **mixed**; click the chosen one again to clear it. A file that lists more than one sex, or whose design has a factor of kind `sex`, reads as **mixed**. **Genotype** offers the lab's list when pyTrack was opened from the Lab Hub, and *mixed*; a design with a Genotype factor of two or more levels fills in *mixed*.
+The fields are the ones above, in three cards: **About this recording**, **The flies** and **Protocol and notes**. **Protocol** is a box of several lines, as tall as **Notes** (Tab moves on to the next field); **Version** and **Link** are one line each. **Sex** is one of **female**, **male**, **hermaphrodite** or **mixed**; click the chosen one again to clear it. A file that lists more than one sex, or whose design has a factor of kind `sex`, reads as **mixed**. **Genotype** offers the lab's list when pyTrack was opened from the Lab Hub, and *mixed*; a design with a Genotype factor of two or more levels fills in *mixed*.
 
 **Start from another recording...** asks for another recording's `tracking_config.yaml` and fills in what replicates share: experimenter, series, organism, sex, genotype, age at start, protocol, and the kinds and meanings of the factors and levels this config declares. Your title, purpose and notes are left as they are. Nothing is saved until you save.
 
@@ -107,7 +107,7 @@ Saving scripts from the Script Editor opened in this window is not such a change
 1. In the Hub Project panel, use **Experiment configs...** to scaffold missing replicate configs from the Project design.
 2. Open a replicate in **Config Editor** to assign rig, tracking-region treatments, and aliases.
 3. Copy an existing config with the Hub's **Copy config from...**, offered right after **Create experiment...**. The chosen file is checked against the project design *before* it is written; a config that would not conform is refused and nothing is overwritten. Copy only when the region layout truly matches as well — conforming to the design does not mean the treatments belong to this recording.
-4. For a standalone experiment outside a Project, the Config Editor's new-file flow can create a starter Experiment Directory. For a folder that already holds a recording, `pytrack-config /path/to/MyRecording` writes its config there instead.
+4. For a standalone experiment outside a Project, the Config Editor's new-file button in its top bar (tooltip *New project from an Experiment Type…*) asks for the type and a folder name, and creates a starter Experiment Directory. For a folder that already holds a recording, `pytrack-config /path/to/MyRecording` writes its config there instead.
 
 ## Rules
 
@@ -118,7 +118,7 @@ Saving scripts from the Script Editor opened in this window is not such a change
 - `TWOCHOICETRACKER` and `TWOCHOICECOUNTER` need exactly two counting regions, each with an `alias`.
 - Typed Experiment Types, such as Valence, may fix or constrain fields. The editor disables fixed fields and validates required regions before saving.
 
-Validate from the Hub with **Project -> Create/Load -> Validate YAMLs**. With a Project selected it checks the `project.yaml` *and* every replicate's `tracking_config.yaml` in one pass, reporting each file separately with a count at the end; with a standalone experiment it checks that one config. Use **Experiment configs...** to open a replicate config you want to edit.
+Validate from the Hub with **Project -> Create/Load -> Validate YAMLs**. With a Project selected it checks the `project.yaml` *and* every replicate's `tracking_config.yaml` in one pass, reporting each file separately with a count at the end; with a standalone experiment it checks that one config. A config's own `scripts:` are checked too, by the check a run makes before its first step. Use **Experiment configs...** to open a replicate config you want to edit.
 
 ## Minimal Custom example
 
