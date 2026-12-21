@@ -64,11 +64,25 @@ TRACKING_TYPES: list[tuple[str, str]] = [
     ("X Choice Tracker", "XCHOICETRACKER"),
     ("D-Drop Tracker", "DDROPTRACKER"),
     ("Pairwise Interaction Tracker", "PAIRWISEINTERACTIONTRACKER"),
-    ("Centrophobism Tracker", "CENTROPHOBISMTRACKER"),
     ("Counter", "COUNTER"),
     ("Two Choice Counter", "TWOCHOICECOUNTER"),
     ("Pairwise Interaction Counter", "PAIRWISEINTERACTIONCOUNTER"),
 ]
+
+# Tracking types Parameters names but pyTrack cannot analyse, so they are not
+# offered: an experiment set to one stops loading with "Invalid tracking type"
+# (the Lab Hub's APP_FAULTS_PLAN, decision 4). A config that already names one
+# opens on it, under this label, and is saved back unchanged, rather than
+# turning silently into a Tracker.
+UNANALYSABLE_TRACKING_TYPES: dict[str, str] = {
+    "CENTROPHOBISMTRACKER": "Centrophobism Tracker (cannot be analysed yet)",
+}
+
+_UNANALYSABLE_TIP = (
+    "This config names a tracking type pyTrack cannot analyse yet: loading "
+    "the experiment stops with \"Invalid tracking type\". It is kept as it "
+    "is unless you choose another. Centrophobism is measured by the Paired "
+    "Open Field Experiment.")
 
 TRACKING_RIGS: list[tuple[str, str]] = [
     ("Small Arena", "small_arena"),
@@ -865,6 +879,20 @@ class GlobalTab(QWidget):
         self._ensure_kind_combos()
         self._emit_factors_changed()
 
+    def _offer_unanalysable_tracking_type(self, value) -> None:
+        """List *value* only if it is a tracking type pyTrack cannot analyse
+        that this config names, and drop one an earlier config added."""
+        offered = {v for _label, v in TRACKING_TYPES}
+        for i in reversed(range(self.tracking_type.count())):
+            if self.tracking_type.itemData(i) not in offered:
+                self.tracking_type.removeItem(i)
+        key = str(value).upper() if value is not None else ""
+        if key in UNANALYSABLE_TRACKING_TYPES:
+            self.tracking_type.addItem(UNANALYSABLE_TRACKING_TYPES[key], key)
+            self.tracking_type.setItemData(
+                self.tracking_type.count() - 1, _UNANALYSABLE_TIP,
+                Qt.ItemDataRole.ToolTipRole)
+
     def load(self, config: dict) -> None:
         g = config.get("global", {})
         value = config.get("data_folder")
@@ -879,8 +907,9 @@ class GlobalTab(QWidget):
 
         # Tracking type: from the yaml only for a Custom experiment; a typed one
         # takes it from the type (already set above, and disabled).
-        if t.tracking_type is None:
-            tt = g.get("tracking_type", "TRACKER")
+        tt = g.get("tracking_type", "TRACKER") if t.tracking_type is None else None
+        self._offer_unanalysable_tracking_type(tt)
+        if tt is not None:
             self.tracking_type.setCurrentIndex(max(_find_data(self.tracking_type, tt), 0))
 
         # A calibration present in the file is an explicit choice, whatever the

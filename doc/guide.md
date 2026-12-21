@@ -752,7 +752,7 @@ unrecognized value is an error that lists the valid choices.
 | `XCHOICETRACKER` | Multi-region assay along a linear axis — computes adjusted X position |
 | `PAIRWISEINTERACTIONTRACKER` | Proximity-based interaction scoring between pairs of tracked animals |
 | `DDROPTRACKER` | Climbing in tubes, one file per drop (trial) — see §4.1.2 |
-| `CENTROPHOBISMTRACKER` | Listed in the Config Editor's **Tracking type** box, but no analysis is built for it yet: an experiment set to it does not load (*Invalid tracking type*). For centrophobism, use a Paired Open Field experiment (§4.1.1) |
+| `CENTROPHOBISMTRACKER` | No analysis is built for it yet: an experiment set to it does not load (*Invalid tracking type*), and the Config Editor's **Tracking type** box does not offer it. A config that already names it opens on **Centrophobism Tracker (cannot be analysed yet)** and is saved back as it is. For centrophobism, use a Paired Open Field experiment (§4.1.1) |
 | `COUNTER` | Frame-count based occupancy (no continuous position) |
 | `TWOCHOICECOUNTER` | Counter-based two-region choice — PI and percentage |
 | `PAIRWISEINTERACTIONCOUNTER` | Counter-based pairwise interaction scoring |

@@ -20,6 +20,7 @@ from test_about_section import (  # noqa: F401  (fixtures)
     KEY,
     dialogs,
     full_about,
+    is_dirty,
     open_editor,
     qapp,
     read_config,
@@ -290,3 +291,50 @@ def test_the_genotype_is_checked_against_the_design():
     assert len(warned({"genotype": "mixed"}, {"Food": ["a", "b"]})) == 1
     assert len(warned({"genotype": "GEN-0002"}, {"Genotype": ["a", "b"]})) == 1
     assert any("has one level" in w for w in warned({}, {"Genotype": ["a"]}))
+
+
+# ---- a tracking type pyTrack cannot analyse ----------------------------------
+
+def _tracking_values(glob) -> list:
+    return [glob.tracking_type.itemData(i)
+            for i in range(glob.tracking_type.count())]
+
+
+def test_the_centrophobism_tracker_is_not_offered(tmp_path, open_editor):
+    """No analysis is built for it: chosen, the experiment stopped loading
+    with "Invalid tracking type" (the Lab Hub's APP_FAULTS_PLAN, decision 4)."""
+    glob = open_editor(recording(tmp_path / "M1"))._global_tab
+    assert "CENTROPHOBISMTRACKER" not in _tracking_values(glob)
+    labels = [glob.tracking_type.itemText(i)
+              for i in range(glob.tracking_type.count())]
+    assert not any("Centrophobism" in label for label in labels)
+
+
+def test_a_config_naming_it_keeps_it_and_says_it_cannot_be_analysed(
+        tmp_path, open_editor):
+    """An old config that names it opens on it, not silently on Tracker,
+    and is saved back as it was; the box says it cannot be analysed."""
+    member = recording(tmp_path / "M1", tracking_type="CENTROPHOBISMTRACKER")
+    window = open_editor(member)
+    glob = window._global_tab
+    assert glob.tracking_type.currentData() == "CENTROPHOBISMTRACKER"
+    assert "cannot be analysed" in glob.tracking_type.currentText()
+    assert not is_dirty(window)
+    window._save()
+    assert read_config(member)["global"]["tracking_type"] == "CENTROPHOBISMTRACKER"
+
+    ## Another config loaded in the same window: the entry goes with it.
+    other = read_config(member)
+    other["global"]["tracking_type"] = "TRACKER"
+    glob.load(other)
+    assert "CENTROPHOBISMTRACKER" not in _tracking_values(glob)
+    assert glob.tracking_type.currentData() == "TRACKER"
+
+
+def test_loading_such_an_experiment_still_stops_with_a_clear_error(tmp_path):
+    from pytrackinganalysis import Experiment as ExperimentMod
+    from test_experiment_integration import write_project
+
+    root = write_project(tmp_path / "Rec", tracking_type="CENTROPHOBISMTRACKER")
+    with pytest.raises(ValueError, match="Invalid tracking type"):
+        ExperimentMod.Experiment(str(root))
