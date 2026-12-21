@@ -12,19 +12,24 @@ For one loaded replicate, results are written relative to that Experiment Direct
 
 - `*_experiment_summary.txt` - rig, design, quality overview, and per-tracker table.
 - `*_Summary.csv` - per-tracker summary statistics after any exclusions.
-- `*_Summary_Facet.csv` - the same summaries split by `facet_cutoffs`.
-- `*_Excluded.csv` - every fly left out of the analysis, with a `Reason` column: the experimenter's own removal (`Removed: dead at ~20 min`), the Valence low-transition criterion, or both on one row.
+- `*_Summary_Facet.csv` - the same summaries split by `facet_cutoffs`. A flat run (the Hub's **Faceted** unticked, or a script step with facet off) writes none, and removes the `_Summary_Facet.csv`, `_Summary_Facet_PerFly.csv` and faceted plots an earlier run left, so a Project never pools a stale one.
+- `*_Summary_PerFly.csv` and `*_Summary_Facet_PerFly.csv` - for a pairwise tracker (every Paired Open Field experiment), whose summaries are one row per Pair: the individual flies beside them, for inspection only.
+- `*_Summary_PerTrial.csv` - for a DDrop Experiment, whose summary is one row per fly with its trials averaged: every tube of every trial.
+- `*_Excluded.csv` - every fly left out of the analysis, with a `Reason` column: the experimenter's own removal (`Removed: dead at ~20 min`), the type's own criterion (Valence's low transitions, Paired Open Field's low tracking), or both on one row. While a script's filter step holds, the trackers it left out are listed too, as `Script filter: <why>`.
 - `*_Stats.txt` - faceted pairwise comparisons across treatments: Welch's t-test for two, Tukey HSD for more. A phase with only one treatment has nothing to compare, so FinalPI is tested against 0 and FinalPercentage against 0.5 instead, in **Test against indifference** blocks (two-sided one-sample t-test); other metrics say `Not applicable`. A **Valence** experiment instead headlines the **Permutation Test**: each comparison's permutation p, with Welch's p beside it (Holm-adjusted for three or more levels), factors compared within each other's levels, and a Sign-Flip Test for a single treatment. See **Valence statistics**.
-- `*_Stats_flat.txt` - the same tests when run without faceting.
+- `*_Stats_flat.txt` - the same tests when run without faceting, on an experiment that has time windows; `_Stats.txt` is left as it was. A DDrop Experiment, which has none, always writes its full `_Stats.txt`.
+- `*_DDrop_Effects.csv` - DDrop only: every measure compared between every pair of treatments (Welch's t, Cohen's d and a Benjamini-Hochberg q), most significant first.
 - `*_plot_*.png` - saved experiment-level figures.
 - `*_Notes.txt` - optional run notes entered from the Hub.
-- `*_AI_Summary.txt` - optional experiment AI Summary; deleted by the next `run_analysis()`.
+- `*_AI_Summary.txt` - optional experiment AI Summary; deleted by the next `run_analysis()`. Its Markdown copy is `ai_narrative.md` (see **AI summary**).
+- `.pytracking_run.json` - a hidden marker of the last analysis run: when, with which windows and tracking type, and where the recording came from.
 
-The experiment PDF report, `<experiment>_report.pdf`, is written to the Experiment Directory root beside `tracking_config.yaml`, with a Markdown copy of the same report, `<experiment>_report.md`, and its figures in `<experiment>_report_figures/`. The Hub shows the Markdown copy as a tab in its output panel when the report finishes; it is still written if the PDF cannot be. With only one treatment, its statistics are a **Tests against indifference** table: mean, indifference value, difference and p-value for PI and Percentage in each phase. A Valence report's tables lead with the permutation (or sign-flip) p, which alone decides **Significant**, and start with a sentence naming any Directional Hypotheses.
+The experiment PDF report, `<experiment>_report.pdf`, is written to the Experiment Directory root beside `tracking_config.yaml`, named for that directory rather than for the workbook, with a Markdown copy of the same report, `<experiment>_report.md`, and its figures in `<experiment>_report_figures/`. The Hub shows the Markdown copy as a tab in its output panel when the report finishes; it is still written if the PDF cannot be. With only one treatment, its statistics are a **Tests against indifference** table: mean, indifference value, difference and p-value for PI and Percentage in each phase. A Valence report's tables lead with the permutation (or sign-flip) p, which alone decides **Significant**, and start with a sentence naming any Directional Hypotheses.
 
 ### `qc/`
 
 - `*_data_quality.csv` - per-tracker fraction of high-quality, not-found, and indiscernible frames.
+- `*_qc_*.png` - the QC plots: every tracker's track in one grid (`*_qc_trackers_xy.png`; a DDrop Experiment's climbs, trial by trial, in `*_qc_ddrop_trials.png` instead) and, for an experiment with time windows, movement (and, for two-choice, transitions) by phase. The QC Viewer opens each as a tab.
 
 The QC Viewer also shows per-tracker diagnostic plots when you select a row.
 

@@ -5,7 +5,7 @@ Use the QC Viewer to inspect per-tracker data quality before trusting summaries,
 ## Opening it
 
 - The Hub opens QC automatically after a replicate that has not been analyzed loads.
-- In the Hub, the **QC** tile of the Experiment group opens it on the loaded replicate at any time: press **Open QC Viewer**. **Run QC**, beside it, runs the quality checks again and rewrites the replicate's `qc/` folder.
+- In the Hub, the **QC** tile of the Experiment group opens it on the loaded replicate at any time: press **Open QC Viewer**. **Run QC**, beside it, runs the quality checks again and rewrites the replicate's data-quality table, `qc/<experiment>_data_quality.csv`. The QC plots in `qc/` are written by a load that runs QC and by **Run Analysis**, not by **Run QC**.
 - Run `pytrack-qc /path/to/ExperimentDirectory` to open it outside the Hub.
 
 QC is experiment-level. Point it at the directory that contains `tracking_config.yaml` and `data/`.
@@ -20,16 +20,18 @@ Rows are tinted against the experiment's QC cutoff:
 - **Yellow** - within the warning band below the cutoff.
 - **Red** - fails the cutoff.
 
-The exact thresholds are shown under the table. The filter box narrows rows by tracker name.
+The exact thresholds are shown under the table. The filter box (**Filter by tracker name…**) narrows rows by tracker name. The cutoff is the config's `qc_cutoff` when it sets one.
 
 ## Diagnostic plots
 
-Select a tracker to update the plot tabs:
+When it opens, every QC plot in the replicate's `qc/` folder (`*_qc_*.png`) opens as a tab. Select a tracker to update the four tracker tabs:
 
-- **XY trajectory** - position colored by time.
-- **Total distance over time** - cumulative distance through the recording.
-- **X / Y vs time** - position timelines.
-- **Data quality timeline** - frame-by-frame quality categories.
+- **Tracker — XY** - its trajectory, colored by time.
+- **Tracker — Distance** - cumulative distance through the recording.
+- **Tracker — X/Y(t)** - position timelines.
+- **Tracker — Quality** - frame-by-frame quality categories.
+
+The refresh icon in the top bar (*Reload*) reads the replicate again.
 
 ## Removed regions
 

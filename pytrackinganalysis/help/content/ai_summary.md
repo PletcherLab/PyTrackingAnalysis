@@ -24,7 +24,7 @@ The app checks only that a key exists before enabling the action. Bad keys, offl
 
 1. Load a replicate by double-clicking it in the Project table.
 2. Run analysis so the report content, figures, stats, and summary CSVs exist.
-3. Open **AI -> AI summary...**, choose provider and model, and click **Generate**.
+3. Open **AI -> AI summary...**, choose the **Provider** and **Model**, and click **Generate AI summary** (**Regenerate AI summary** when one is saved). **Refresh AI models** fetches the providers' current model lists.
 4. The summary is saved to `analysis/<experiment>_AI_Summary.txt`, plus a Markdown copy at `analysis/ai_narrative.md`.
 5. The experiment report is rebuilt automatically so the PDF and text file agree.
 
@@ -39,7 +39,7 @@ The provider receives report-ready content: cover metadata, figures as images, s
 
 ## In scripts
 
-Project Scripts have a **Generate AI narrative** action (provider choice; it soft-fails by default so a provider error never kills a pipeline). The built-in pipelines do not include it - building Combined Analysis deletes a saved narrative, so add it as a final step of a custom Project Script when you want the narrative refreshed automatically.
+Project Scripts have a **Generate AI narrative** action (provider choice; it soft-fails by default so a provider error never kills a pipeline). It writes the narrative and then builds the Project report again with it, as **AI narrative...** does. The built-in pipelines do not include it - building Combined Analysis deletes a saved narrative, so add it after **Create / update project report** in a custom Project Script when you want the narrative refreshed automatically.
 
 ## Lifecycle
 

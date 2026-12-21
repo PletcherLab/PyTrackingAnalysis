@@ -42,7 +42,7 @@ row turns red with the count. There are six reasons:
   experiment's root instead of in `data/`, where the loader looks. This is the
   one that can be repaired in place: filing moves the `.xlsx` and its
   `_Data_*.csv` companions into `data/`, and any other loose file into
-  `extra_files/` beside it. YAML files never move — `tracking_config.yaml`
+  `data/extra_files/`. YAML files never move — `tracking_config.yaml`
   moved would un-make the experiment directory, and `removed_regions.yaml`
   moved would silently return removed flies to the analysis — and neither does
   a removal sheet. Nothing is ever overwritten.
@@ -74,12 +74,14 @@ usable starts unchecked — it can only fail — but you can still check it.
 **Run batch** opens a review window first, every time. It lists the projects
 that were found with their paths, how many replicates are usable, and every
 blocked experiment with its reason and the button that clears it — **File
-data…**, or **Experiment configs…**. **Rescan** walks the folder again, for
-changes made outside the app.
+data…**, or **Experiment configs…**. **File every unfiled recording** files
+them all at once, and leaves an ambiguous one alone. **Rescan** walks the
+folder again, for changes made outside the app.
 
 It also previews the **removal sheet**: how many rows apply, how many are
 already declared, and which conflict with a reason already in place. One
-switch declines the sheet for that run — the sheet itself and every standing
+switch, **Apply the removal sheet before running**, declines the sheet for
+that run when you untick it — the sheet itself and every standing
 declaration are left exactly as they are. Rows naming a project you unchecked
 are skipped, not written: unchecking means "do not touch this project".
 
@@ -100,7 +102,7 @@ out before an overnight batch rather than during it.
   once when the folder is selected and reused after that, so rescan when you
   have added or repaired projects outside the app.
 - The **Script** picker holds the designated Project Script. **Each
-  project's own script (default)** runs the script each Project carries in
+  project's own 'batch' script (default)** runs the script each Project carries in
   its own `project.yaml` — every Project is created with one, named
   **`batch`**, holding the Report pipeline's steps: create / update the
   project report (the Create-report button in one step — analyze every
@@ -142,7 +144,10 @@ out before an overnight batch rather than during it.
   of each Project, so unchecked it can bury the Output tab under hundreds of
   them. The **Output** and **Errors** tabs keep updating as usual, and every
   figure and artifact is still written to disk — only the tabs are skipped.
-  The switch applies to all runs while it is checked, not only Batch Runs.
+  The switch applies to all runs while it is checked, not only Batch Runs:
+  with it on, the Plots buttons and the Scripts tile open no figure tab
+  either, and the log says so. It is checked when the Hub opens; uncheck it to
+  watch figures appear as they are made.
 
 ## How the script resolves, per Project
 
@@ -158,7 +163,9 @@ is reported and skipped, and the run continues. There is no invisible
 fallback — add a script in the Script Editor, or designate one above.
 
 A name that resolves nowhere fails that Project; the run continues and the
-summary says so. A Project that fails to load at all (say, a design
+summary says so. So does a script that does not pass the check made before
+its first step: two scripts of one name, a step it does not know, a setting
+a step does not know, or a value of the wrong kind or outside its choices. A Project that fails to load at all (say, a design
 mismatch) is likewise recorded as that Project's failure, never the run's.
 A Batch Run never creates or upgrades a `project.yaml`.
 
@@ -166,5 +173,5 @@ A Batch Run never creates or upgrades a `project.yaml`.
 
 Optional, created only when needed: changing the Script picker away from the
 default writes the designation (`script:`) there, and a `project_scripts:`
-list can be added by hand. Leaving **Each project's own script** selected
-never creates the file.
+list can be added by hand. Leaving **Each project's own 'batch' script**
+selected never creates the file.

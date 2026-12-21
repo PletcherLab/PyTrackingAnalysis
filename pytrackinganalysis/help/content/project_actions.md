@@ -11,13 +11,13 @@ The table shows each configured replicate plus any data-looking folder that is s
 - **Excluded** counts the flies left out of the analysis, with the experimenter's own removals in brackets (`7 (4 removed)`), and says `re-run needed` when removals were declared after the last run. **Flagged** shows the low-movement count.
 - **Report** shows whether the per-replicate PDF exists.
 
-Double-click a configured row to load that replicate and run QC. Double-click a missing-config row to create its config from the Project design.
+Double-click a configured row to load that replicate: one not analyzed yet runs QC as it loads, and an analyzed one loads as it is. Double-click a missing-config row to create its config from the Project design.
 
 ## Setup actions
 
 - **Experiment configs...** opens the config manager for all immediate subdirectories. Create missing configs, create all missing configs, or open an existing replicate in the Config Editor.
 - **Create experiment...** creates a new replicate directory and scaffolds its config from `project.yaml`, then asks how to finish it: **Edit config...** opens the scaffold in the Config Editor, **Copy config from...** replaces it with a config from an experiment that already works (checked against the project design before it is written, and refused with the scaffold left intact if it would not conform). See the **Creating experiments** help topic.
-- **Initialize existing directory...** adopts a directory already in the Project that has no config: it files any loose recording into `data/`, scaffolds the config, and opens the Config Editor.
+- **Initialize existing directory...** adopts a directory already in the Project that has no config: it files any loose recording into `data/` (and other loose files into `data/extra_files/`), scaffolds the config, and opens the Config Editor.
 
 ## Project pipeline
 
@@ -30,7 +30,7 @@ Both labels run the same sequence: unload any currently loaded replicate, analyz
 
 Use the other Project actions around that full refresh:
 
-- **Plot editor...** - open the Project-level publication figure editor after a report refresh has created combined faceted data. Edits are saved to `plot_specs.yaml` as you make them; click **Update report** to rebuild the PDF with them.
+- **Plot editor...** - open the Project-level publication figure editor once the replicates have been analyzed (a report refresh does that), since it draws their phase summaries. Edits are saved to `plot_specs.yaml` as you make them; click **Update report** to rebuild the PDF with them.
 - **AI narrative...** - write a Project AI narrative from the current Combined Analysis and rebuild the Project report so the narrative is embedded. The prose is also saved as `analysis/ai_narrative.md` for later searching.
 - **View reports** - open the Project report and every per-replicate report at once, each PDF handed to your desktop's PDF viewer, and each one's Markdown copy opened as a tab in the output panel (a report made before the Markdown copy existed logs a line and opens no tab). Enabled only when both kinds exist; the tooltip says which half is missing when it does not.
 - **Removed regions...** - declare tracking regions to leave out of the analysis. See below.
@@ -86,13 +86,13 @@ Selecting a folder never applies anything on its own - browsing a colleague's ba
 
 Applying is additive and safe to repeat. A region already declared keeps the reason it has: if the sheet gives a different reason, the row is reported as a **conflict** and the standing reason is kept, so a wording you refined in the window is never reset by the spreadsheet. To un-remove a region, untick it in the window - deleting the row from the sheet does not.
 
-Every row is reported: `applied`, `already declared`, `conflict`, or one of `unknown project` / `unknown experiment` / `unknown region` when the name matches nothing. Nothing here ever aborts a run - a stale note must not kill an overnight batch - so check the log for rows that did nothing.
+Every row is reported: `applied`, `already declared`, `conflict`, one of `unknown project` / `unknown experiment` / `unknown region` when the name matches nothing, or `incomplete`. A row for an experiment that is a run folder in the lab's LabData store (it holds `run.yaml`), or whose `removed_regions.yaml` cannot be read, writes nothing, and the log says why. Nothing here ever aborts a run - a stale note must not kill an overnight batch - so check the log for rows that did nothing.
 
 The **Removed regions** help topic covers all of this in detail: what a removal does to the analysis, how it interacts with the automatic checks, when a replicate needs re-running, and every place a removal is reported.
 
 ## Project scripts
 
-The Project **Script** picker runs Project Scripts from `project.yaml`, listing that file's own scripts first. Every Project is created with one already written there, named **`batch`** - the script a Batch run executes in this Project - so you can open the Script Editor and read exactly what the default run does. **Run script** unloads the loaded replicate first, as **Create report** does: the run rewrites the replicates' analysis.
+The Project **Script** picker runs Project Scripts from `project.yaml`, listing that file's own scripts first. Every Project is created with one already written there, named **`batch`** - the script a Batch run executes in this Project - so you can open the Script Editor and read exactly what the default run does. **Run script** checks the script first, then unloads the loaded replicate, as **Create report** does: the run rewrites the replicates' analysis. It opens no figure tabs: a plot step run in a replicate saves its figure into that replicate's `analysis/`, and the log names each file.
 
 Each script action mirrors a button on this card. **Create / update project report** is therefore the whole **Create report** sequence in one step - analyze every replicate, pool the results, build the PDF - and nothing needs to run before it. (There is no Run-all or Build-combined button, so there is no such action either; both were folded into the report step. Scripts saved before that still run, and the Script Editor flags the old steps so you can delete them.)
 
@@ -103,6 +103,8 @@ Each script action mirrors a button on this card. **Create / update project repo
 
 **Standard pipeline (built-in)** is the same, with a `validate design` gate first. Both built-ins appear in the Project and Batch script pickers, below your own scripts.
 
-Use **Edit scripts...** to author custom Project Scripts or centrally held Experiment Scripts. If you need something more specific than the Hub's full report refresh, use a Project Script: scripts still expose figure-rendering, report, AI, design-validation, and `run_in_experiments` steps for custom automation. `run_in_experiments` takes an optional `only:` list of replicate directory names; blank means all replicates, and the Script Editor shows `only:` as a checkable list of the Project's replicates. Before starting a script, the Hub pre-checks it and aborts on a mistyped replicate name or an experiment-script name that resolves nowhere; during a run, a name that matches no replicate is logged, counted in the failure summary, and the remaining replicates still run.
+**Generate AI narrative** writes the narrative and then builds the Project report again with it, so put it after **Create / update project report**, which removes an earlier narrative. **Render publication figures** writes `svg`, `pdf`, `both` or `png`; an SVG or PDF gets a PNG of the same figure beside it.
+
+Use **Edit scripts...** to author custom Project Scripts or centrally held Experiment Scripts. If you need something more specific than the Hub's full report refresh, use a Project Script: scripts still expose figure-rendering, report, AI, design-validation, and `run_in_experiments` steps for custom automation. `run_in_experiments` takes an optional `only:` list of replicate directory names; blank means all replicates, and the Script Editor shows `only:` as a checkable list of the Project's replicates. Before starting a script, the Hub pre-checks it and aborts on a mistyped replicate name, an experiment-script name that resolves nowhere, two scripts of one name, a central Experiment Script whose **Load experiment** step names a folder other than the replicate it runs in, or a step with a setting it does not know, a value of the wrong kind or one outside its choices; during a run, a name that matches no replicate is logged, counted in the failure summary, and the remaining replicates still run.
 
 To run one script across many sibling Projects unattended, see the **Batch runs** help topic.

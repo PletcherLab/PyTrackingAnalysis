@@ -4,7 +4,7 @@ The Plot Editor (`pytrack-plots`) creates Project-level publication figures from
 
 ## Before opening
 
-Run **Create report** or **Update report** first. The Plot Editor needs the Project's combined faceted summary data, and the report refresh creates it. If you open a replicate inside a Project, the app redirects to the Project root. A standalone experiment is refused with guidance to create a Project around it first.
+Run **Create report** or **Update report** first. The Plot Editor draws the replicates' phase summaries (`analysis/<replicate>_Summary_Facet.csv`), pooled, and the report refresh writes them. Until a replicate has one, opening the Project says "No replicate has a saved analysis yet". That is also what it says for a Project whose replicates have no phases, such as a DDrop Project, or whose last run was flat. If you open a replicate inside a Project, the app redirects to the Project root. A standalone experiment is refused with guidance to create a Project around it first.
 
 When nothing can be drawn, the preview says why instead of showing an error. The usual cause is that no fly has a treatment assigned: every tracking region's `experimental_factors` is blank. Assign treatments on the Config Editor's **Tracking regions** tab, then re-run the analysis. The other messages are no fly having a value for the metric, every treatment hidden (tick one under **Treatments**), or none of the plot's facets in the data (tick one under **Facets**).
 
@@ -50,7 +50,7 @@ The same specs can be rendered without opening the app by the Project API or a P
 Project(project_dir).render_figures(formats=("svg", "pdf"))
 ```
 
-The Project Script action is **Render publication figures**.
+The Project Script action is **Render publication figures**. Its **Format** is `svg` (the default), `pdf`, `both` or `png`, and an SVG or PDF gets its PNG beside it, as a save here does.
 
 ## Batch runs
 
