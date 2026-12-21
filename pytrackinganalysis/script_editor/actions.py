@@ -470,7 +470,10 @@ def _exec_filter_by_region(params: dict, ctx: RunContext) -> None:
 def _exec_run_qc(_params: dict, ctx: RunContext) -> None:
     _require_exp(ctx, "run_qc")
     ctx.log("[run_qc]")
-    ctx.exp.qc()
+    ## The whole QC suite, as the Hub's Run QC button runs it: the
+    ## data-quality table and the QC plots (the Lab Hub's APP_FAULTS_PLAN,
+    ## decision 3). exp.qc() wrote the table alone.
+    ctx.exp.run_qc()
 
 
 def _exec_run_analysis(params: dict, ctx: RunContext) -> None:
@@ -732,7 +735,11 @@ def _build_actions() -> dict[str, Action]:
         "run_qc": Action(
             key="run_qc",
             title="Run QC",
-            description="Print a data-quality report and write {exp}_data_quality.csv.",
+            description=(
+                "Run the quality checks and rewrite qc/: the data-quality "
+                "report and {exp}_data_quality.csv, and the QC plots. "
+                "Mirrors the Hub's Run QC button."
+            ),
             category=Category.ANALYZE,
             icon_name="quality",
             params=(),

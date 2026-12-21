@@ -12,7 +12,7 @@ The status readout to the right of the Experiment tile shows the current Project
 
 ## Batch panel
 
-The selection names a Batch or a Project. Selecting a folder with Projects anywhere beneath it lights the **Batch** tile: its panel holds **Choose batch folder...** (pick the folder and every Project inside it auto-loads, at any depth), a checkable projects table showing usable replicates and blocked experiments, **Rescan folder**, a **Script** picker for the designated Project Script, and **Run batch** — which opens a review window before anything runs. **Apply removal sheet...**, small at the right of the folder row, writes a removal sheet's rows into the experiments now. Under them, **AI narrative of the batch** asks for a narrative across the batch after the run, and **Suppress new plot / output tabs**, ticked to begin with, stops the output area opening a tab for every figure and saved file — in every run while it is ticked, not only Batch runs. Double-click a row to select that Project; right-click it to fix a blocked experiment or edit its removed regions. See the **Batch runs** help topic for the full reference.
+The selection names a Batch or a Project. Selecting a folder with Projects anywhere beneath it lights the **Batch** tile: its panel holds **Choose batch folder...** (pick the folder and every Project inside it auto-loads, at any depth), a checkable projects table showing usable replicates and blocked experiments, **Rescan folder**, a **Script** picker for the designated Project Script, and **Run batch** — which opens a review window before anything runs. **Apply removal sheet...**, small at the right of the folder row, writes a removal sheet's rows into the experiments now. Under them, **AI narrative of the batch** asks for a narrative across the batch after the run, and **Suppress new plot / output tabs**, ticked to begin with, stops the output area opening a tab for every figure and saved file — in every run while it is ticked, not only Batch runs. A plot you ask for with a **Plots** button opens either way. Double-click a row to select that Project; right-click it to fix a blocked experiment or edit its removed regions. See the **Batch runs** help topic for the full reference.
 
 ## Project panel
 
@@ -47,9 +47,9 @@ For a custom sequence, use **Edit scripts...** and make a Project Script. Its st
 
 After a replicate is loaded:
 
-- **QC** opens the QC Viewer on the loaded experiment at any time, whether or not it has been analyzed (**Open QC Viewer**), and runs the quality checks again (**Run QC**), which rewrites its data-quality table in `qc/`. The tile's tooltip says how many QC plots that folder holds; they are written by a load that runs QC and by **Run Analysis**, not by **Run QC**.
+- **QC** opens the QC Viewer on the loaded experiment at any time, whether or not it has been analyzed (**Open QC Viewer**), and runs the quality checks again (**Run QC**), which rewrites its `qc/` folder: the data-quality table and the QC plots, as a load that runs QC and **Run Analysis** write them. The tile's tooltip says how many QC plots that folder holds.
 - **Analyze** runs the loaded experiment's analysis, report build, summary export, or pairwise comparisons. For a DDrop Experiment it also has a box for every measure, **Tested between treatments**; see **DDrop trials and flies**. Run Analysis and Create PDF Report ask for optional run notes. When the report finishes, it opens as a formatted tab in the output panel beside the PDF; making it again replaces the tab. The **Outputs** help topic lists every file these write and where it lands; **QC Viewer** covers the per-tracker quality table.
-- **Plots** shows only plots valid for the loaded tracking type. Each plot opens as a static PNG tab in the output area — but only while **Suppress new plot / output tabs** on the Batch panel is unticked. It starts ticked; then the figure is not shown, and the log says so. A Plots button writes no file.
+- **Plots** shows only plots valid for the loaded tracking type. Each plot opens as a static PNG tab in the output area, whether or not **Suppress new plot / output tabs** on the Batch panel is ticked: you asked for it, and a Plots button writes no file.
 - **Scripts** runs experiment scripts from the loaded replicate's `scripts:` block, read as the replicate loads (**Reload** reads the file again). Each script is checked before its first step, and each step's lines reach the Output tab as it runs; a step that does not apply to the tracking type is skipped with a line in the log. See **Scripts and Script Editor**.
 - **AI** creates an optional AI Summary for the loaded experiment, when an AI provider key is available.
 
@@ -69,7 +69,7 @@ There is no Tools tile: folder-opening is the file manager's job, and matplotlib
 
 - **Output** is the chronological log.
 - **Errors** collects warnings and failures, with an unseen count when issues arrive in the background.
-- Plots, reports and surfaced text/CSV/PNG artifacts open as additional closable tabs (not while **Suppress new plot / output tabs** is ticked; a report you asked for opens either way).
+- Plots, reports and surfaced text/CSV/PNG artifacts open as additional closable tabs (not while **Suppress new plot / output tabs** is ticked; a report you asked for, and a plot from a **Plots** button, open either way).
 - **Clear Analysis Tabs** closes artifact, report and plot tabs but keeps Output and Errors. **Clear Output** and **Clear Errors** empty those two tabs.
 
 Closing the Hub while a Script Editor it opened holds unsaved scripts asks about them first.

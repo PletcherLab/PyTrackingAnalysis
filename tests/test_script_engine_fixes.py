@@ -941,3 +941,23 @@ def test_w1_a_flat_summary_removes_an_earlier_faceted_one(tmp_path):
     assert "Synthetic_Summary_Facet.csv" in _analysis(root)
     exp.save_summary(faceted=False)
     assert "Synthetic_Summary_Facet.csv" not in _analysis(root)
+
+
+def test_the_run_qc_step_writes_the_qc_plots_as_the_button_does(tmp_path):
+    """The Hub's Run QC runs the whole QC suite since the Lab Hub's
+    APP_FAULTS_PLAN (decision 3); the run_qc step, which mirrors it, wrote
+    the data-quality table alone."""
+    from pytrackinganalysis import Experiment as ExperimentMod
+
+    root = write_project(tmp_path / "Rec")
+    exp = ExperimentMod.Experiment(str(root))
+    _run(root, _step("run_qc"), exp=exp)
+    qc_dir = Path(exp.qc_path)
+    assert list(qc_dir.glob("*_data_quality.csv"))
+    assert list(qc_dir.glob("*_qc_*.png")), "the run_qc step wrote no QC plot"
+
+
+def test_the_run_qc_step_says_it_writes_the_qc_plots():
+    from pytrackinganalysis.script_editor.actions import ACTIONS
+
+    assert "QC plots" in ACTIONS["run_qc"].description

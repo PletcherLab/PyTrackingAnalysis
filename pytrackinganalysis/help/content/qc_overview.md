@@ -5,7 +5,7 @@ Use the QC Viewer to inspect per-tracker data quality before trusting summaries,
 ## Opening it
 
 - The Hub opens QC automatically after a replicate that has not been analyzed loads.
-- In the Hub, the **QC** tile of the Experiment group opens it on the loaded replicate at any time: press **Open QC Viewer**. **Run QC**, beside it, runs the quality checks again and rewrites the replicate's data-quality table, `qc/<experiment>_data_quality.csv`. The QC plots in `qc/` are written by a load that runs QC and by **Run Analysis**, not by **Run QC**.
+- In the Hub, the **QC** tile of the Experiment group opens it on the loaded replicate at any time: press **Open QC Viewer**. **Run QC**, beside it, runs the quality checks again and rewrites the replicate's `qc/` folder: the data-quality table, `qc/<experiment>_data_quality.csv`, and the QC plots, as a load that runs QC and **Run Analysis** write them.
 - Run `pytrack-qc /path/to/ExperimentDirectory` to open it outside the Hub.
 
 QC is experiment-level. Point it at the directory that contains `tracking_config.yaml` and `data/`.

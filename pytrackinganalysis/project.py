@@ -1193,6 +1193,40 @@ class Project:
                     else pd.DataFrame())
         return summary, facet, excluded, missing
 
+    def no_phase_summaries_message(self, summary, missing) -> str:
+        """Why the Plot Editor and :meth:`render_figures`, which draw the
+        replicates' phase summaries, have none to draw from: *summary* and
+        *missing* as :meth:`combined_frames` returns them.
+
+        "No replicate has a saved analysis yet" was said of every case, an
+        analysed DDrop Project and flat replicates included (the Lab Hub's
+        APP_FAULTS_PLAN, decision 5). It is kept for the one case it fits:
+        no replicate analysed at all."""
+        unanalysed = f" Not analysed yet: {', '.join(missing)}." if missing else ""
+        if summary is None:
+            return ("No replicate has a saved analysis yet — run the "
+                    "experiments first"
+                    + (f" (missing: {', '.join(missing)})" if missing else "")
+                    + ".")
+        where = "phase summaries (analysis/<replicate>_Summary_Facet.csv)"
+        if self.tracking_type_name == "DDROPTRACKER":
+            return (f"A D-Drop Project has no {where}: a D-Drop analysis "
+                    "summarises each fly over its trials, not by phase. The "
+                    "Plot Editor and Render publication figures draw only "
+                    "from phase summaries, so they cannot draw a D-Drop "
+                    "Project yet."
+                    + unanalysed)
+        if not any(self.experiment_type.resolve_facet_cutoffs(self._global(n))
+                   for n in self.experiment_names):
+            return (f"No replicate has {where} to draw from: the replicates' "
+                    "configs set no phases (facet_cutoffs), so each analysis "
+                    "was over the whole recording. Give the design phases, "
+                    "then run the experiments again." + unanalysed)
+        return (f"No replicate has {where} to draw from: each analysed "
+                "replicate's last analysis was flat, over the whole "
+                "recording. Run the experiments again with their phases."
+                + unanalysed)
+
     def replicate_frames(self, suffix: str, names=None) -> pd.DataFrame | None:
         """Every replicate's ``analysis/*<suffix>`` stacked, with an
         ``Experiment`` first column; replicates without one are left out.
@@ -1923,11 +1957,9 @@ class Project:
         Plot Editor and the Project Report draw it."""
         from . import pubfigures as pf
 
-        _summary, facet, _excluded, missing = self.combined_frames()
+        summary, facet, _excluded, missing = self.combined_frames()
         if facet is None:
-            raise ValueError(
-                "No replicate has a saved analysis yet — run the experiments "
-                f"first (missing: {', '.join(missing)}).")
+            raise ValueError(self.no_phase_summaries_message(summary, missing))
         windows, label_of = self.window_labels(facet)
         specs = pf.load_project_specs(self.project_directory)
         region1 = next(iter((self.design.get("counting_regions") or [])), None) \

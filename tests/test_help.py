@@ -158,14 +158,15 @@ def test_loose_files_are_filed_into_data_extra_files_on_every_page():
             f"them in `data/{layout.EXTRA_DIRNAME}/`")
 
 
-def test_no_page_says_run_qc_writes_the_qc_plots():
-    """The Hub's Run QC rewrites the data-quality table only; the QC plots
-    are written by a load that runs QC and by Run Analysis."""
+def test_the_pages_say_run_qc_writes_the_qc_plots():
+    """The Hub's Run QC runs the whole QC suite since the Lab Hub's
+    APP_FAULTS_PLAN (decision 3): the data-quality table and the QC plots,
+    as a load that runs QC and Run Analysis do. Before, it wrote the table
+    alone, and these pages said so."""
     for name in ("hub_workflow.md", "qc_overview.md"):
         page = _page(name)
-        assert "rewrites its `qc/` folder" not in page, name
-        assert "rewrites the replicate's `qc/` folder" not in page, name
-        assert "not by **Run QC**" in page, name
+        assert "not by **Run QC**" not in page, name
+        assert "and the QC plots" in page, name
 
 
 def test_the_scripts_guide_matches_regions_by_name():

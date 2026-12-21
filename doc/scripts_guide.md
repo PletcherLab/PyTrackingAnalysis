@@ -175,7 +175,7 @@ from the Hub after loading an experiment, and scripts run through
 |--------|-----|------------|--------------|
 | **Filter trackers by quality** | `filter_by_quality` | `min_high_quality` (0–1, default 0.8) | Leaves out every tracker whose fraction of high-quality frames is below the threshold, for the rest of the script, and lists each in `_Excluded.csv` as `Script filter: …`. Logs how many were kept. Not available for a counter, which has no per-frame quality: the step logs that and leaves every tracker in. |
 | **Filter trackers by region** | `filter_by_region` | `regions` (required; a list, or comma-separated, e.g. `T_0, T_1`) | Keeps only trackers in the regions named, matched by name (`T_1` never keeps `T_10`), and lists the others in `_Excluded.csv` as `Script filter: …`. |
-| **Run QC** | `run_qc` | — | Prints the data-quality report and writes `{exp}_data_quality.csv` to `qc/`. |
+| **Run QC** | `run_qc` | — | Runs the quality checks as the Hub's **Run QC** button does: prints the data-quality report and writes `{exp}_data_quality.csv` and the QC plots (`{exp}_qc_*.png`) to `qc/`. |
 
 A filter lasts for the rest of its script: every summary, figure and
 statistic written after it leaves the filtered trackers out, and the report

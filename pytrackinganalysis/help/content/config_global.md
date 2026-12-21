@@ -21,7 +21,7 @@ For Custom experiments, choose the analysis mode that matches the DTrack data:
 - `DDROPTRACKER` - the D-Drop Tracker: one file per trial, the fly as the unit (the DDrop Experiment type fixes it)
 - `COUNTER`, `TWOCHOICECOUNTER`, `PAIRWISEINTERACTIONCOUNTER` - occupancy-based modes with no continuous identity between frames
 
-The dropdown shows each as a name (**Tracker**, **Two Choice Tracker**, ...) and saves the value above. It also lists **Centrophobism Tracker** (`CENTROPHOBISMTRACKER`), which an experiment cannot be analysed with yet: loading one stops with "Invalid tracking type". Centrophobism is measured by the Paired Open Field Experiment instead.
+The dropdown shows each as a name (**Tracker**, **Two Choice Tracker**, ...) and saves the value above. `CENTROPHOBISMTRACKER` is not offered: no analysis is built for it yet, and loading an experiment set to it stops with "Invalid tracking type". A config that already names it opens on **Centrophobism Tracker (cannot be analysed yet)** and is saved back as it is, unless you choose another type. Centrophobism is measured by the Paired Open Field Experiment instead.
 
 Typed experiments may lock this field because the type owns it.
 

@@ -752,7 +752,7 @@ unrecognized value is an error that lists the valid choices.
 | `XCHOICETRACKER` | Multi-region assay along a linear axis — computes adjusted X position |
 | `PAIRWISEINTERACTIONTRACKER` | Proximity-based interaction scoring between pairs of tracked animals |
 | `DDROPTRACKER` | Climbing in tubes, one file per drop (trial) — see §4.1.2 |
-| `CENTROPHOBISMTRACKER` | Listed in the Config Editor's **Tracking type** box, but no analysis is built for it yet: an experiment set to it does not load (*Invalid tracking type*). For centrophobism, use a Paired Open Field experiment (§4.1.1) |
+| `CENTROPHOBISMTRACKER` | No analysis is built for it yet: an experiment set to it does not load (*Invalid tracking type*), and the Config Editor's **Tracking type** box does not offer it. A config that already names it opens on **Centrophobism Tracker (cannot be analysed yet)** and is saved back as it is. For centrophobism, use a Paired Open Field experiment (§4.1.1) |
 | `COUNTER` | Frame-count based occupancy (no continuous position) |
 | `TWOCHOICECOUNTER` | Counter-based two-region choice — PI and percentage |
 | `PAIRWISEINTERACTIONCOUNTER` | Counter-based pairwise interaction scoring |
@@ -1368,7 +1368,7 @@ The panels:
   new plot / output tabs**, ticked to begin with, stops a tab opening for
   every figure and saved file while it is ticked, for every run, not only a
   Batch Run: the Output and Errors tabs keep updating and every file is still
-  written.
+  written.  A plot you ask for with a **Plots** button opens either way.
 - **Project** — three cards, in the order the work happens: **Create/Load**
   (the Project itself), **Experiments** (its replicates), **Analysis** (what
   you do with them).  None repeats the word Project, because the panel is
@@ -1432,10 +1432,9 @@ The panels:
     already open on that `project.yaml` forward instead of opening a second.
 - **QC** — **Open QC Viewer** opens the QC Viewer (§5.4) on the loaded
   experiment, analyzed or not, for every tracking type; **Run QC** runs the
-  quality checks again and rewrites the data-quality table in its `qc/`
-  folder.  The tile's tooltip says how many QC plots that folder holds; they
-  are written by a load that runs QC and by **Run Analysis**, not by **Run
-  QC**.  (Before 2026-12-08 the viewer
+  quality checks again and rewrites its `qc/` folder: the data-quality table
+  and the QC plots, as a load that runs QC and **Run Analysis** write them.
+  The tile's tooltip says how many QC plots that folder holds.  (Before 2026-12-08 the viewer
   opened only by itself, after a load that ran QC, and Run QC was **Run QC
   only** on the Analyze card.)
 - **Analyze** — a **Faceted** checkbox (its label shows the configured
@@ -1453,10 +1452,9 @@ The panels:
   time.
 - **Plots** — dynamically populated with the faceted plots valid for the loaded
   tracking type (`plot_pi_facet`, `plot_totaldistance_facet`, etc.).  Each click
-  adds a new tab to the PlotDock, rendered as a static PNG — while the Batch
-  panel's **Suppress new plot / output tabs** is unticked.  It is ticked when
-  the Hub opens, and then the figure is not shown (the log says so); a Plots
-  button writes no file.
+  adds a new tab to the PlotDock, rendered as a static PNG, whether or not the
+  Batch panel's **Suppress new plot / output tabs** is ticked: you asked for
+  it, and a Plots button writes no file.
 - **Scripts** — lists saved analysis recipes from the active YAML's `scripts:`
   section.  **Run Script** / **Run All** executes them and routes each step's
   log output to the Output tab and each figure to a PlotDock tab (not while
@@ -1702,7 +1700,12 @@ movement (`docs/adr/0016`).
   file always matches the screen.
 - **Headless re-render**: `Project(project_dir).render_figures(formats=("svg", "pdf"))`
   regenerates every figure the Project's summaries can draw, from
-  `plot_specs.yaml` (defaults for a plot it does not name), without the app —
+  `plot_specs.yaml` (defaults for a plot it does not name), without the app.
+  Like the Plot Editor, it draws the replicates' phase summaries
+  (`_Summary_Facet.csv`); with none, both say which is the case: no replicate
+  analysed yet, a D-Drop Project (whose analysis writes none, so neither can
+  draw it yet), replicates whose configs set no phases, or replicates whose
+  last run was flat.  It is
   also available as the `render_publication_figures` Project Script action,
   whose `format` is `svg`, `pdf`, `both` or `png`.  An SVG or PDF gets its PNG
   beside it there too.

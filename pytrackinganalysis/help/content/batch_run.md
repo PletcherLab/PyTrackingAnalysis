@@ -145,8 +145,9 @@ out before an overnight batch rather than during it.
   them. The **Output** and **Errors** tabs keep updating as usual, and every
   figure and artifact is still written to disk — only the tabs are skipped.
   The switch applies to all runs while it is checked, not only Batch Runs:
-  with it on, the Plots buttons and the Scripts tile open no figure tab
-  either, and the log says so. It is checked when the Hub opens; uncheck it to
+  with it on, a plot step run from the Scripts tile is neither shown nor
+  saved, and the log says so. A plot you ask for with a Plots button opens anyway: it is saved
+  nowhere else. It is checked when the Hub opens; uncheck it to
   watch figures appear as they are made.
 
 ## How the script resolves, per Project
