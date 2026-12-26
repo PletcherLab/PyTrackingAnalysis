@@ -253,6 +253,13 @@ session (the Lab Hub's ADR-0014; its `docs/TEAM.md` holds the rules).
 - **What this repository needs from the Lab Hub or LabData** goes under **For the Lab
   Hub** or **For LabData** in a handoff note or changelog entry. The lead or Scott takes
   it from there.
+- **Its tests run on Windows too** (first run there on 2026-12-25: the Lab Hub's
+  `docs/WINDOWS_PLAN.md`). A test that needs a symbolic link, a path past 260 characters,
+  or a file `chmod` makes unreadable asks pyLabKit's `labkit.testing` for it by name
+  (`needs_symlinks`, `needs_long_paths`, `needs_chmod`), and is skipped, with the
+  reason, only where the computer cannot do it. No repository builds a probe of its own.
+  Text a test writes and then compares as bytes is written as bytes, or with
+  `newline=""`.
 
 ## Proposed, not built yet
 
