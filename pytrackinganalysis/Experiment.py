@@ -23,6 +23,7 @@ from . import experiment_types
 from . import layout
 from . import portable
 from . import removals
+from . import stamps
 
 ## The rig spellings the config accepts. config_validation owns this table so
 ## that the checker and the loader can never disagree about which rigs exist —
@@ -1471,6 +1472,7 @@ class Experiment:
                  for suffix in ("_Summary_Facet.csv", "_Summary_Facet_PerFly.csv")],
                 "an earlier faceted summary, which this one replaces")
 
+        self._save_part_stamp(stamps.SUMMARY, cutoffs)
         return summary, summary_facet
 
     def _save_per_fly(self, frame, suffix):
@@ -1619,6 +1621,7 @@ class Experiment:
                                     f"{self.arena.experiment_name}{suffix}")
                 portable.write_table(table, path, na_rep='NA')
                 print(f"Saved: {path}")
+            self._save_part_stamp(stamps.STATS, cutoffs)
 
         return stats_text
 
@@ -1646,6 +1649,7 @@ class Experiment:
             with open(path, "w", encoding="utf-8", newline="\n") as f:
                 f.write(text)
             print(f"Saved: {path}")
+            self._save_part_stamp(stamps.STATS_FLAT, None)
         return text
 
     def pairwise_comparisons(self, cutoffs=None, *, faceted: bool = True) -> str:
@@ -2128,6 +2132,60 @@ class Experiment:
         except OSError as err:
             logger.warning("Could not write the run manifest: %s", err)
 
+    # ------------------------------------------------------------------
+    # The stamp: which pyTrack made the results, and from what (stamps.py)
+    # ------------------------------------------------------------------
+
+    #: False while a whole analysis saves its parts: its one stamp speaks for
+    #: them, so none of them writes its own.
+    _stamps_parts = True
+
+    @contextmanager
+    def _one_stamp(self):
+        self._stamps_parts = False
+        try:
+            yield
+        finally:
+            self._stamps_parts = True
+
+    def _save_part_stamp(self, made: stamps.Made, cutoffs) -> None:
+        """Stamp a part of ``analysis/`` saved on its own."""
+        if self._stamps_parts:
+            self._save_stamp(made, cutoffs)
+
+    def _save_stamp(self, made: stamps.Made, cutoffs) -> None:
+        """Write *made*'s stamp, for results in the windows *cutoffs* gives."""
+        stamps.save(self.analysis_path, made, lambda: {
+            "settings": self._stamp_settings(cutoffs),
+            "inputs": self.arena.raw_files.inputs(),
+            "left_out": stamps.left_out(self.excluded_flies),
+        })
+
+    #: The sections of a config that decide its numbers. ``about:`` names
+    #: people and ``data_folder:`` a place on a computer: neither goes in.
+    _STAMPED_SECTIONS = ("global", "tracking_regions", "counting_regions",
+                         ddrop.TRIALS_KEY)
+
+    def _stamp_settings(self, cutoffs) -> dict:
+        """The settings the results were computed with: as they were resolved
+        (a rig's calibration, a type's defaults, the windows of this run),
+        then the config's own sections."""
+        stated = self.config.get("global") or {}
+        kind = self.experiment_type
+        return {
+            "experiment_type": kind.name,
+            "tracking_type": self.parameters.get_tracking_type().name,
+            "facet_cutoffs": cutoffs,
+            "min_transitions": kind.resolve_min_transitions(stated),
+            "min_movement": kind.resolve_min_movement(stated),
+            "min_valid_fraction": kind.resolve_min_valid_fraction(stated),
+            "tested": self._stats_metrics(),
+            "parameters": {name: value for name, value in vars(self.parameters).items()
+                           if name != "tracking_details"},
+            "config": {name: self.config[name] for name in self._STAMPED_SECTIONS
+                       if name in self.config},
+        }
+
     def create_report(self, cutoffs=None, qc_cutoff: float = 0.9,
                       backend: str = "reportlab", notes: str | None = None) -> str:
         """Assemble a professional report for this experiment.
@@ -2344,7 +2402,8 @@ class Experiment:
         if self._reference() is not None:
             ## The recording is not in this folder; say where it is.
             metadata.append(("Data", self._data_path_text()))
-        metadata.append(("Generated", _dt.now().strftime("%Y-%m-%d %H:%M")))
+        metadata.append(("Generated", f"{_dt.now():%Y-%m-%d %H:%M} by "
+                                      f"{stamps.version_text()}"))
         # Title/intro come from the Experiment Type (ADR-0001): a Valence report
         # says "Valence Experiment Report" and carries the assay's intro.
         status_lines = [line for line in (self._qc_status_line(qc_cutoff),
@@ -2820,12 +2879,14 @@ class Experiment:
         and the faceted summary and plots an earlier run left are removed,
         so that nothing pools or shows them beside this run's."""
         name = self.arena.experiment_name
+        made = stamps.FLAT if flat else stamps.WHOLE
         print(f"=== Running analysis for: {name}"
               f"{' (flat: the whole recording)' if flat else ''} ===\n")
 
         ## Record when this run began, with which cutoffs and tracking type,
         ## and where the recording was read from (ADR-0018).
         self._write_run_manifest()
+        stamps.clear(self.analysis_path, made)
 
         ## The AI Summary describes a single analysis run (ADR-0004). Unlike
         ## the plots and CSVs below, this run cannot regenerate it for free —
@@ -2841,17 +2902,18 @@ class Experiment:
         ## experiments and writes the QC artifacts that create_report picks up.
         self.run_qc(cutoffs=cutoffs, qc_cutoff=qc_cutoff)
 
-        print("\n--- Saving Summaries ---")
-        if flat:
-            self.save_summary(faceted=False)
-        else:
-            self.save_summary(cutoffs=cutoffs)
+        with self._one_stamp():
+            print("\n--- Saving Summaries ---")
+            if flat:
+                self.save_summary(faceted=False)
+            else:
+                self.save_summary(cutoffs=cutoffs)
 
-        print("\n--- Running Statistics ---")
-        if flat:
-            self.flat_stats()
-        else:
-            self.stats(cutoffs=cutoffs, save=True)
+            print("\n--- Running Statistics ---")
+            if flat:
+                self.flat_stats()
+            else:
+                self.stats(cutoffs=cutoffs, save=True)
 
         print("\n--- Saving Plots ---")
         self.save_plots(cutoffs=cutoffs)
@@ -2859,6 +2921,7 @@ class Experiment:
             self._remove_window_plots()
 
         self._verify_output_manifest(flat=flat)
+        self._save_stamp(made, cutoffs)
 
         print(f"\n=== Done. Outputs written to: {self.analysis_path} ===")
 

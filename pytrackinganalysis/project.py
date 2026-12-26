@@ -28,7 +28,7 @@ import yaml
 from labkit.io_utils import atomic_write_text
 from labkit.project import experiment as xf
 
-from . import experiment_types, portable, removals, windowing
+from . import experiment_types, portable, removals, stamps, windowing
 from .comparisons import canonical_hypotheses
 
 PROJECT_FILENAME = "project.yaml"
@@ -1250,6 +1250,7 @@ class Project:
                 f"No replicate has a saved analysis yet "
                 f"(missing: {', '.join(missing)}). Run the experiments first.")
         os.makedirs(self.analysis_path, exist_ok=True)
+        stamps.clear(self.analysis_path, stamps.COMBINED)
         written = []
         path = os.path.join(self.analysis_path, f"{self.name}_Summary.csv")
         portable.write_table(summary, path, na_rep="NA")
@@ -1275,7 +1276,30 @@ class Project:
         ## The AI narrative is a derivative of one Combined Analysis; a stale
         ## one must not sit beside fresh numbers (mirrors run_analysis).
         self.delete_ai_summary()
+        stamps.save(self.analysis_path, stamps.COMBINED,
+                    lambda: self._stamp(summary, facet, excluded, missing))
         return {"written": written, "missing": missing}
+
+    def _stamp(self, summary, facet, excluded, missing) -> dict:
+        """What the Combined Analysis's stamp says (:mod:`.stamps`): the
+        design and the choices it was pooled with, the replicates' raw files
+        as their own stamps give them, and whom the person took out of them."""
+        pooled = [name for name in self.experiment_names if name not in missing]
+        columns = [*summary.columns, *(facet.columns if facet is not None else ())]
+        return {
+            "settings": {
+                "experiment_type": self.experiment_type.name,
+                "tracking_type": self.tracking_type_name,
+                xf.OPTION: self.experiment_factor,
+                "tested": self._metrics(columns),
+                "experiments": pooled,
+                "design": {"global": self._design_global(),
+                           "counting_regions": self.design.get("counting_regions")},
+            },
+            "inputs": [entry for name in pooled for entry in stamps.member_inputs(
+                name, self.experiment_dir(name), self.data_locations[name].path)],
+            "left_out": stamps.left_out(excluded),
+        }
 
     #: The table of each measure's verdict on the experiments, beside the
     #: Combined Analysis when the Experiment factor is on.
