@@ -374,11 +374,10 @@ def test_s5_whichever_member_sorts_first_is_the_one_kept(three_members):
     assert project.duplicates == {RUN1: first, DUPLICATE: first}
 
 
-def test_without_the_key_symlinked_data_folders_keep_todays_behaviour(tmp_path):
+def test_without_the_key_symlinked_data_folders_keep_todays_behaviour(
+        needs_symlinks, tmp_path):
     """Contract item 3: no key, no change — two plain replicates whose data/
     happen to be one folder are not compared, exactly as before."""
-    if not hasattr(os, "symlink"):
-        pytest.skip("no symlinks here")
     write_project(tmp_path / "P" / "A")
     (tmp_path / "P" / "B").mkdir()
     shutil.copy(tmp_path / "P" / "A" / "tracking_config.yaml", tmp_path / "P" / "B")

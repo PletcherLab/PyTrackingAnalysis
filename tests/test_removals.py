@@ -479,9 +479,11 @@ def test_apply_sheet_sits_small_and_right_of_the_folder_picker(tmp_path, qapp): 
                     if b.text().startswith("Choose batch"))
         apply_btn = win._btn_batch_removals
 
-        # One row: vertically centred on each other, apply to the right.
-        assert pick.y() + pick.height() / 2 == \
-            apply_btn.y() + apply_btn.height() / 2
+        # One row: vertically centred on each other, apply to the right. To the
+        # nearest pixel: half a pixel is left over only when one height is odd
+        # and the other even, as Windows's font makes them.
+        assert abs((pick.y() + pick.height() / 2)
+                   - (apply_btn.y() + apply_btn.height() / 2)) <= 0.5
         assert apply_btn.x() > pick.x() + pick.width()
         # Right-justified against the card's inner edge.
         assert apply_btn.x() + apply_btn.width() >= card.width() - 20

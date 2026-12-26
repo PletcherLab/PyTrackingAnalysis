@@ -408,10 +408,10 @@ def test_a_default_name_is_not_stored_so_a_copied_project_yaml_follows_its_folde
     original.mkdir()
     sibling.mkdir()
     prj.create_project_file(str(original), "LineA")       # typed == folder
-    meta = yaml.safe_load((original / "project.yaml").read_text())
+    meta = yaml.safe_load((original / "project.yaml").read_text(encoding="utf-8"))
     assert "name" not in meta
     (sibling / "project.yaml").write_text(
-        (original / "project.yaml").read_text(), encoding="utf-8")
+        (original / "project.yaml").read_text(encoding="utf-8"), encoding="utf-8")
     for d in (original, sibling):
         (d / "Rep1" / "data").mkdir(parents=True)
         (d / "Rep1" / "data" / "Rec.xlsx").write_bytes(b"")
@@ -427,11 +427,12 @@ def test_a_default_name_is_not_stored_so_a_copied_project_yaml_follows_its_folde
         prj.create_project_file(".", "LineB")
     finally:
         os.chdir(cwd)
-    assert "name" not in yaml.safe_load((sibling / "project.yaml").read_text())
+    assert "name" not in yaml.safe_load(
+        (sibling / "project.yaml").read_text(encoding="utf-8"))
 
     # A name that differs from the folder is a choice, and is kept — first.
     prj.create_project_file(str(original), "Pretty name", notes="n")
-    text = (original / "project.yaml").read_text()
+    text = (original / "project.yaml").read_text(encoding="utf-8")
     assert text.startswith("name: Pretty name")
     assert prj.Project(str(original)).name == "Pretty name"
 
@@ -1410,20 +1411,22 @@ def test_dialog_a_ddrop_design_has_no_counting_regions_or_thresholds(qapp, tmp_p
     for edit in (dlg.min_transitions_edit, dlg.min_movement_edit):
         assert edit.text() == "" and not edit.isEnabled()
     dlg._save()
-    design = yaml.safe_load((target / "project.yaml").read_text())["design"]
+    design = yaml.safe_load(
+        (target / "project.yaml").read_text(encoding="utf-8"))["design"]
     assert "counting_regions" not in design
     assert not {"min_transitions", "min_movement"} & set(design["global"])
     dlg.close()
 
     ## An existing DDrop design that carries them loses them on save.
-    meta = yaml.safe_load((target / "project.yaml").read_text())
+    meta = yaml.safe_load((target / "project.yaml").read_text(encoding="utf-8"))
     meta["design"]["global"].update(min_transitions=5, min_movement=140)
-    (target / "project.yaml").write_text(yaml.safe_dump(meta))
+    (target / "project.yaml").write_text(yaml.safe_dump(meta), encoding="utf-8")
     dlg = ProjectInfoDialog(None, start_dir=str(target))
     assert dlg.type_combo.currentData() == "DDrop"
     assert dlg.min_movement_edit.text() == "" and not dlg.min_movement_edit.isEnabled()
     dlg._save()
-    design = yaml.safe_load((target / "project.yaml").read_text())["design"]
+    design = yaml.safe_load(
+        (target / "project.yaml").read_text(encoding="utf-8"))["design"]
     assert not {"min_transitions", "min_movement"} & set(design["global"])
     dlg.close()
 

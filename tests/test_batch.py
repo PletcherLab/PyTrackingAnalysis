@@ -268,6 +268,27 @@ def test_run_batch_empty_subset_and_unknown_names(tmp_path, monkeypatch):
     assert any("Ghost" in line and "ignored" in line for line in logs)
 
 
+def test_an_unknown_project_is_logged_as_the_caller_wrote_it(
+        tmp_path, monkeypatch):
+    """Names are compared as the file system does, without regard to case on
+    Windows and on a Mac, and the folded name was the one logged: "Ghost" was
+    reported as [ghost], which is in nobody's script."""
+    _make_batch(tmp_path)
+    monkeypatch.setattr(pa, "run_project_script", lambda *a, **k: None)
+    # As on Windows and on a Mac, whichever system runs the test.
+    monkeypatch.setattr(batch_mod, "fold_member_key",
+                        lambda value: batch_mod.normalize_member_key(value).lower())
+    logs: list[str] = []
+    results = batch_mod.run_batch(
+        str(tmp_path), project_names=["p1", "Ghost", "Sept2026\\Gone", "GHOST"],
+        log=logs.append)
+    assert sorted(results) == ["P1"]
+    # One line for each Project that is not there, however often it is named.
+    assert [line for line in logs if "not a Project" in line] == [
+        "[Ghost] not a Project in this Batch — ignored",
+        "[Sept2026\\Gone] not a Project in this Batch — ignored"]
+
+
 def test_run_batch_summary_survives_an_empty_error_message(
         tmp_path, monkeypatch):
     """str() of a bare exception is empty — the summary must not crash and

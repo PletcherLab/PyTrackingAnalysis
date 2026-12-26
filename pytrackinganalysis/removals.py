@@ -500,6 +500,9 @@ def _evaluate_sheet(root, rows) -> tuple:
     # region declarations gathered per experiment directory, written once at
     # the end so a sheet touching one experiment 20 times writes one file.
     pending: dict[str, dict] = {}
+    # each folder's folded path -> the path as it is on disk, which is the one
+    # written to and named in the log.
+    folders: dict[str, str] = {}
     config_regions: dict[str, set] = {}
 
     for row in rows:
@@ -552,11 +555,12 @@ def _evaluate_sheet(root, rows) -> tuple:
                 f"{row.region} is not a tracking region of {row.experiment}"))
             continue
 
-        ## Keyed by the resolved path: two spellings of one directory
+        ## One entry per resolved path: two spellings of one directory
         ## ('P1/Rep1' and './P1/Rep1') used to accumulate two independent
         ## declaration sets, and the second write threw away the first's
         ## regions while both rows reported "applied".
-        experiment_dir = _canonical(experiment_dir)
+        experiment_dir = folders.setdefault(
+            _canonical(experiment_dir), os.path.realpath(experiment_dir))
         declared = pending.get(experiment_dir)
         if declared is None:
             declared = dict(read_removals(experiment_dir))

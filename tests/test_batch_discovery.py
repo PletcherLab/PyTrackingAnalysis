@@ -115,7 +115,7 @@ def test_a_project_is_never_also_a_batch(tmp_path):
     assert batch_mod.discover(project)["members"] == []
 
 
-def test_symlinked_directories_are_skipped_and_reported(tmp_path):
+def test_symlinked_directories_are_skipped_and_reported(needs_symlinks, tmp_path):
     """A link to an ancestor is a cycle; a link into an archive share would
     double-run its experiments. Either way, silence is the wrong answer."""
     make_project(tmp_path / "ProjA")
@@ -128,8 +128,7 @@ def test_symlinked_directories_are_skipped_and_reported(tmp_path):
     assert all("symlink" in why for _key, why in found["skipped"])
 
 
-@pytest.mark.skipif(os.geteuid() == 0, reason="root can read anything")
-def test_an_unreadable_directory_is_reported_not_swallowed(tmp_path):
+def test_an_unreadable_directory_is_reported_not_swallowed(needs_chmod, tmp_path):
     """A permission-denied folder may hold a whole Project; dropping it
     silently reports the batch as smaller than it is."""
     make_project(tmp_path / "ProjA")
@@ -362,7 +361,7 @@ def test_filing_refuses_when_data_is_a_file(tmp_path):
     assert (experiment / "Trial7.xlsx").is_file()
 
 
-def test_a_symlinked_recording_refuses_the_whole_filing(tmp_path):
+def test_a_symlinked_recording_refuses_the_whole_filing(needs_symlinks, tmp_path):
     """Moving the companions while refusing the symlinked workbook would
     leave the directory in a worse state than it started."""
     experiment = unfiled(tmp_path / "Rep1")
@@ -377,7 +376,8 @@ def test_a_symlinked_recording_refuses_the_whole_filing(tmp_path):
     assert not (experiment / "data" / "Trial7.xlsx").exists()
 
 
-def test_a_symlinked_note_is_skipped_but_the_recording_still_files(tmp_path):
+def test_a_symlinked_note_is_skipped_but_the_recording_still_files(
+        needs_symlinks, tmp_path):
     experiment = unfiled(tmp_path / "Rep1")
     target = tmp_path / "notes.txt"
     target.write_text("x", encoding="utf-8")
@@ -595,6 +595,58 @@ def test_a_member_key_cannot_escape_the_batch(tmp_path):
         batch_mod.member_directory(tmp_path, "/etc")
 
 
+@pytest.mark.skipif(os.sep != "\\", reason="a backslash and a drive are part of a "
+                    "folder's name here; only Windows reads them as a path")
+def test_a_member_key_written_as_windows_writes_a_path_cannot_escape(tmp_path):
+    """The key was split at "/" alone, so "..\\elsewhere" was one harmless
+    name to the check and a way out of the Batch to Windows."""
+    make_project(tmp_path / "ProjA")
+    for key in ("..\\elsewhere", "ProjA\\..\\..\\elsewhere", "\\elsewhere",
+                "\\\\server\\share\\elsewhere", "C:\\elsewhere", "D:elsewhere",
+                "ProjA/D:/elsewhere"):
+        with pytest.raises(ValueError):
+            batch_mod.member_directory(tmp_path, key)
+    assert batch_mod.member_directory(tmp_path, "Sept2026\\ProjA") \
+        == str(tmp_path / "Sept2026" / "ProjA")
+
+
+def test_a_sheets_result_names_folders_as_they_are_on_disk(tmp_path, monkeypatch):
+    """The rows for one folder are gathered under its folded path, and on
+    Windows that was also the path written to and named in the log: ProjA's
+    replicate was reported as proja\\rep1."""
+    from pytrackinganalysis import removals
+
+    for name in ("ProjA", "ProjB"):
+        project = make_project(tmp_path / name)
+        (project / "Rep1" / "tracking_config.yaml").write_text(
+            "tracking_regions:\n  T_1: {}\n  T_2: {}\n", encoding="utf-8")
+    # Two spellings of one folder are still one entry.
+    _sheet(tmp_path, [("ProjA", "Rep1", "T_1", "dead"),
+                      ("./ProjA", "Rep1", "T_2", "escaped"),
+                      ("ProjB", "Rep1", "T_1", "dead")])
+    # As on Windows, whichever system runs the test.
+    monkeypatch.setattr(removals, "_canonical",
+                        lambda path: os.path.realpath(str(path)).lower())
+    real_write = removals.write_removals
+
+    def refuses_b(experiment_dir, declared):
+        if "projb" in str(experiment_dir).lower():
+            raise OSError(13, "Permission denied")
+        return real_write(experiment_dir, declared)
+
+    monkeypatch.setattr(removals, "write_removals", refuses_b)
+    result = removals.apply_sheet(
+        str(tmp_path), removals.read_sheet(tmp_path / "removed_regions.csv"))
+
+    assert result["written"] == [
+        os.path.join(os.path.realpath(tmp_path / "ProjA" / "Rep1"),
+                     "removed_regions.yaml")]
+    [failed] = result["failed"]
+    assert failed.startswith(os.path.join("ProjB", "Rep1") + ": ")
+    assert removals.read_removals(tmp_path / "ProjA" / "Rep1") \
+        == {"T_1": "dead", "T_2": "escaped"}
+
+
 def test_a_windows_authored_sheet_row_applies_on_linux(tmp_path):
     """The scope test and the write must resolve a cell the same way."""
     from pytrackinganalysis import removals
@@ -621,7 +673,7 @@ def test_a_sheet_saved_with_excels_capitalisation_is_still_found(tmp_path):
     assert removals.find_sheet(tmp_path) is not None
 
 
-def test_a_symlinked_replicate_is_not_analyzed_twice(tmp_path):
+def test_a_symlinked_replicate_is_not_analyzed_twice(needs_symlinks, tmp_path):
     """One recording stacked into the Combined Analysis under two labels is
     the same failure the walk prevents one level up (ADR-0011)."""
     project = make_project(tmp_path / "ProjA", replicates=("Rep1",))
