@@ -30,6 +30,10 @@ from labkit.figures import FIGURES_DIRNAME, SPECS_FILENAME, NoPlotData  # noqa: 
 DEFAULT_PALETTE = ["#2563eb", "#dc2626", "#16a34a", "#d97706",
                    "#7c3aed", "#0891b2", "#64748b", "#be185d"]
 
+#: The jitter's seed, so a figure is the same every time it is drawn. Not 0:
+#: plotnine takes a falsy ``random_state`` for "no seed".
+_JITTER_SEED = 1
+
 _THEMES = ("classic", "bw", "minimal")
 _MEAN_STYLES = ("point+sem", "bar+sem", "point+95ci", "bar+95ci")
 _GEOMS = ("dots", "box", "box+dots")
@@ -572,13 +576,13 @@ def build_ggplot(df: pd.DataFrame, spec: PlotSpec, style: PlotStyle):
                                   color="black", stroke=stroke,
                                   width=style.jitter_width, height=0,
                                   size=style.point_size,
-                                  alpha=style.point_alpha, random_state=0)
+                                  alpha=style.point_alpha, random_state=_JITTER_SEED)
                  + p9.scale_fill_manual(values=colors))
         else:
             g = g + p9.geom_jitter(p9.aes(**point_aes) if point_aes else None,
                                    width=style.jitter_width, height=0,
                                    size=style.point_size,
-                                   alpha=style.point_alpha, random_state=0)
+                                   alpha=style.point_alpha, random_state=_JITTER_SEED)
     if mark:
         # Show only the shape (replicate) legend; treatments are named on the
         # x axis already.
