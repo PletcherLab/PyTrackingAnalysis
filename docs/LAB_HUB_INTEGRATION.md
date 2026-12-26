@@ -115,7 +115,8 @@ usually with no test failing in this repository.
      git commit and tags, so a rebuilt environment restates the version.
    - The `version` Lookup prints `{"name": "<the app's name>", "version": "<the version it
      states everywhere>", "commit": "<short hash of the clone's commit, read live, or
-     null>"}`.
+     null>"}`. A result's stamp, and a report, may give the version with the commit that
+     ran instead: `0.4.1.dev382 (commit a36f8ed)`.
    - Never create or move a version tag: Scott chooses the numbers.
 5. **One name and one badge.**
    - People read the app's name as written in `labapp.toml` (`name`), capitals included,
@@ -412,6 +413,18 @@ Specified in `../labdata_project/specs/SOURCE_FORMATS.md` (sections "pytrackinga
   data". In a Chat it says instead to submit that recording on its own first, and the
   Project again once a registry owner has accepted it. Two members that name one run are
   refused, naming both, and nothing is written in a run filed already.
+- **Read by LabData, for Code version** (2026-12-26, the Lab Hub's
+  `docs/INTEGRITY_FEATURES_PLAN.md`): in each `analysis/`,
+  `made_with.json` (a whole analysis, and a Project's Combined Analysis),
+  `made_with_flat.json`, and `made_with_Summary.json`, `made_with_Stats.json` and
+  `made_with_Stats_flat.json` for the parts **Summarize** and **Pairwise** save alone.
+  It is written last of all through pyLabKit (`labkit.project.made_with`), and the old one
+  is taken away before a run writes its first file, so a run that stops part way leaves
+  none, never an old one beside new numbers. When an analysis is marked done, LabData takes
+  the version and the commit from `app` and the time from `made`, for the stamps whose
+  `app.package` is `pytrackinganalysis`, the analysis's **Code name**. The Wizards say that
+  **Code version** is filled in. Keep the names (`made_with.json`, `made_with_<set>.json`), the package's name
+  and the format `made-with/1`: a change is a change in two repositories.
 
 ### Integration tests in this repository
 
