@@ -14,6 +14,7 @@ from . import Parameters
 from . import ExperimentalDesign
 from . import windowing
 from . import portable
+from . import stamps
 import glob
 from natsort import natsorted
 import seaborn as sns
@@ -100,6 +101,8 @@ class Arena:
             self.config_path = os.path.join(parent if parent else '.', 'tracking_config.yaml')
         else:
             self.config_path = config_path
+        #: Every raw file this reads, for the stamp beside the results.
+        self.raw_files = stamps.RawFiles()
         self.get_experiment_file_info()
         self.get_experimental_design()
         self.create_trackers(force_preprocessing)
@@ -164,6 +167,7 @@ class Arena:
         file_name = self.data_path + self.experiment_name + '.xlsx'
         sheet_name = "ROI"
         
+        self.raw_files.reading(file_name)
         roi = pd.read_excel(file_name, sheet_name=sheet_name)
         self.tracking_regions =  roi[(roi['Type']=='Tracking')].reset_index(drop=True)
         self.counting_regions =  roi[(roi['Type']=='Counting')].reset_index(drop=True)
@@ -195,6 +199,8 @@ class Arena:
         ## experiment name is escaped too, since it comes from a filename.
         csv_files = natsorted(glob.glob(
             glob.escape(self.data_path + self.experiment_name) + "_Data_*.csv"))
+        for file in csv_files:
+            self.raw_files.reading(file)
         #Read each CSV file into a DataFrame and store them in a list
         dataframes = [pd.read_csv(file,keep_default_na=False,na_values=['NaN']) for file in csv_files]
 
@@ -320,6 +326,7 @@ class Arena:
         trackers = []
         recorded: dict = {}
         for trial, path in found.files.items():
+            self.raw_files.reading(path)
             raw = ddrop.read_trial_file(path)
             recorded[trial] = set(raw['TrackingRegion'].astype(str)) if len(raw) else set()
             ## Every rig preset times frames by MSec; the recording's end is
