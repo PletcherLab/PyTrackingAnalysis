@@ -114,6 +114,36 @@ def test_the_analyze_panel_ticks_the_measures_a_ddrop_experiment_tests(
     assert hub._panels["analyze"].panel_width() == hub._ANALYZE_PANEL_WIDTH
 
 
+def test_the_analyze_panel_fits_with_windows_own_check_boxes(
+        hub, qapp, tmp_path, monkeypatch):
+    """The unseen display draws Qt's Fusion style. A window on Windows has
+    Windows's own, whose check boxes are 8 pixels wider: five columns of them
+    took the panel past the 500 pixels the test above allows."""
+    from PyQt6.QtWidgets import QCheckBox, QStyleFactory
+
+    from pytrackinganalysis.apps import hub as hub_module
+
+    windows = QStyleFactory.create("windows11")
+    if windows is None:
+        pytest.skip("this Qt has no Windows 11 widget style (only Windows's has)")
+    windows.setParent(qapp)     # outlives the boxes: a widget does not keep its style
+
+    class WindowsCheckBox(QCheckBox):
+        def __init__(self, *args):
+            super().__init__(*args)
+            self.setStyle(windows)
+
+    monkeypatch.setattr(hub_module, "QCheckBox", WindowsCheckBox)
+    _load(hub, qapp, write_ddrop_recording(tmp_path / "Run1", _REPEATED))
+    hub._open_panel("analyze")
+    qapp.processEvents()
+
+    ## 10 below the limit: a real display adds up to 5 pixels to the unseen one.
+    assert hub._panels["analyze"].width() <= 490
+    for box in hub._tested_boxes.values():
+        assert box.width() >= box.minimumSizeHint().width(), box.text()
+
+
 def test_a_reloaded_experiment_shows_its_saved_ticks(hub, qapp, tmp_path):
     root = write_ddrop_recording(tmp_path / "Run1", _REPEATED,
                                  {"tested_measures": ["SecTo50"]})

@@ -64,8 +64,11 @@ def real(path) -> str:
 
 
 @pytest.fixture
-def store(tmp_path):
-    managed = managed_root(tmp_path)
+def store(tmp_path_factory):
+    """The catalogue, in a folder with a short name of its own: ``tmp_path``'s
+    repeats the test's name, and with it a Batch Run's deepest file passed the
+    260 characters Windows allows."""
+    managed = managed_root(tmp_path_factory.mktemp("store"))
     make_run(managed, RUN1, regions=("T_1", "T_2"))
     make_run(managed, RUN2, regions=("T_1", "T_2", "T_3", "T_4"))
     return managed

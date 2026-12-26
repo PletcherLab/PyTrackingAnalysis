@@ -390,7 +390,8 @@ def test_an_empty_config_home_counts_as_unset(monkeypatch):
     from labkit.ui import settings as ui_settings
 
     monkeypatch.setenv("XDG_CONFIG_HOME", "")
-    monkeypatch.setenv("HOME", "/nonexistent-home")
+    for name in ("HOME", "USERPROFILE"):    # Windows reads the second
+        monkeypatch.setenv(name, "/nonexistent-home")
     assert ui_settings.config_file() == Path(
         "/nonexistent-home/.config/pytrackinganalysis/ui.json")
 
@@ -413,7 +414,8 @@ def test_an_empty_or_relative_config_home_is_ignored_everywhere(
                         (start / "relative" / "cfg", "start")):
         (root / "pytrackinganalysis").mkdir(parents=True)
         (root / "pytrackinganalysis" / ".env").write_text(f"PYTRACK_XDG_PROBE={value}\n")
-    monkeypatch.setenv("HOME", str(home))
+    for name in ("HOME", "USERPROFILE"):    # Windows reads the second
+        monkeypatch.setenv(name, str(home))
     monkeypatch.setenv("XDG_CONFIG_HOME", config_home)
     monkeypatch.chdir(start)
 

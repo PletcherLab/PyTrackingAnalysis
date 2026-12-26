@@ -335,8 +335,13 @@ def member_directory(root, key) -> str:
     resolver and the Removal Sheet's project column is hand-typed, so an
     escaping key is refused rather than resolved.
     """
-    parts = [part for part in str(key).split("/") if part not in ("", ".")]
-    if any(part == ".." for part in parts) or os.path.isabs(str(key)):
+    ## Read as this system reads a path: Windows takes "\\" as a separator too,
+    ## and a drive anywhere, or a leading separator, leaves the root there
+    ## though os.path.isabs says neither "/etc" nor "D:x" is absolute.
+    text = str(key).replace(os.sep, "/")
+    parts = [part for part in text.split("/") if part not in ("", ".")]
+    if text.startswith("/") or any(
+            part == ".." or os.path.splitdrive(part)[0] for part in parts):
         raise ValueError(f"{key!r} is not a member of this batch")
     return os.path.join(os.path.abspath(str(root)), *parts)
 
@@ -789,17 +794,21 @@ def run_batch(batch_dir, script_name: str | None = None,
     if project_names is None:
         targets = [member.key for member in members]
     else:
-        wanted = {fold_member_key(n) for n in project_names}
+        ## Folded to be compared, each beside the name the caller wrote, which
+        ## is the one to log: folded, "Ghost" is "ghost" on Windows.
+        wanted: dict[str, str] = {}
+        for name in project_names:
+            wanted.setdefault(fold_member_key(name), name)
         targets = [member.key for member in members
                    if fold_member_key(member.key) in wanted]
         ## Folded on both sides: on Windows the raw keys never equal the
         ## folded ones, and every Project that did run was also logged as
         ## not being in the Batch.
         found_keys = {fold_member_key(key) for key in by_key}
-        for missing in sorted(wanted - found_keys):
+        for missing in sorted(wanted.keys() - found_keys):
             ## An API caller's stale key must not vanish silently — the Hub
             ## table only offers real Members, so this is for scripts.
-            log(f"[{missing}] not a Project in this Batch — ignored")
+            log(f"[{wanted[missing]}] not a Project in this Batch — ignored")
 
     results: dict[str, str] = {}
     if not targets:

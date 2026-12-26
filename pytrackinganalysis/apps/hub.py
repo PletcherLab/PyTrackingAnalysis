@@ -720,7 +720,10 @@ class HubWindow(QMainWindow):
         rows = QWidget()
         grid = QGridLayout(rows)
         grid.setContentsMargins(0, 0, 0, 0)
-        grid.setHorizontalSpacing(10)
+        ## Small: a check box already ends in some room of its own, and
+        ## Windows's is 8 pixels wider than the others. At 10 the panel
+        ## passed 500 pixels there.
+        grid.setHorizontalSpacing(6)
         grid.setVerticalSpacing(2)
         per_row = self._TESTED_PER_ROW
         row = 0
